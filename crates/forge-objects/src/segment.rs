@@ -491,7 +491,7 @@ pub fn validate_segment(bytes: &[u8]) -> Result<SegmentIndex, SegmentError> {
 pub enum SegmentError {
     /// The Git body did not parse as its declared kind.
     #[error("invalid Git object: {0}")]
-    InvalidGitObject(#[source] gix_object::decode::Error),
+    InvalidGitObject(#[source] gix_error::Error),
     /// A commit signature could not be represented by source queries.
     #[error("invalid Git commit metadata: {0}")]
     InvalidCommit(#[source] crate::commit::CommitParseError),
@@ -500,7 +500,7 @@ pub enum SegmentError {
     InvalidTree(#[source] crate::tree::TreeParseError),
     /// Git-compatible SHA-1 collision detection rejected the object.
     #[error("Git object hashing failed: {0}")]
-    Sha1Collision(#[source] gix_hash::hasher::Error),
+    Sha1Collision(#[source] gix_error::Error),
     /// One object exceeded the configured raw-body bound.
     #[error("Git object length {actual} exceeds limit {maximum}")]
     ObjectTooLarge {

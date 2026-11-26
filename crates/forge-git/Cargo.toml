@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 forge-core.workspace = true
 flate2.workspace = true
+gix-error.workspace = true
 gix-hash.workspace = true
 gix-object.workspace = true
 gix-pack.workspace = true

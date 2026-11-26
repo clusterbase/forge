@@ -386,7 +386,7 @@ impl std::str::FromStr for GitObjectId {
 #[derive(Debug)]
 pub enum GitObjectIdParseError {
     /// The identifier was not a complete hexadecimal object ID.
-    InvalidHex(gix_hash::decode::Error),
+    InvalidHex(<gix_hash::ObjectId as std::str::FromStr>::Err),
     /// The identifier used an object format Forge does not yet support.
     UnsupportedFormat,
 }

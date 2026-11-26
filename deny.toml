@@ -47,10 +47,11 @@ skip = [
     # digest 0.10 to 0.11. Remove both exceptions when crc-fast updates.
     { crate = "crypto-common@0.1", reason = "object_store S3 checksum dependency remains on digest 0.10" },
     { crate = "digest@0.10", reason = "object_store S3 checksum dependency remains on digest 0.10" },
-    # gix-hash uses Git-compatible collision detection through sha1-checked,
-    # which has not yet moved from RustCrypto 0.10 to 0.11.
-    { crate = "block-buffer@0.10", reason = "gix SHA-1 collision detection remains on RustCrypto 0.10" },
-    { crate = "cpufeatures@0.2", reason = "gix SHA-1 collision detection remains on RustCrypto 0.10" },
+    # gitoxide uses parking_lot 0.13; object_store and moka still require 0.12.
+    # Remove these transitive splits once the storage and cache libraries update.
+    { crate = "parking_lot@0.12", reason = "object_store and moka require the older synchronization API" },
+    { crate = "parking_lot_core@0.9", reason = "required by parking_lot 0.12" },
+    { crate = "lock_api@0.4", reason = "required by parking_lot 0.12" },
     # Tonic and Prost currently retain older build-time collection helpers.
     # Remove when prost-derive uses itertools 0.15.
     { crate = "itertools@0.14", reason = "prost-derive has not moved to itertools 0.15" },

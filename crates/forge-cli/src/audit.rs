@@ -1,7 +1,6 @@
 use std::{error::Error, io::Write};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{DateTime, SecondsFormat};
 use clap::{Arg, ArgAction, Command};
 use forge_core::{
     ActorHandle, MAX_REF_NAME_BYTES, RepositoryAuditOperation, RepositoryAuditOutcome,
@@ -11,6 +10,7 @@ use forge_protocol::v1::{
     WatchRepositoryEventsRequest, WatchRepositoryEventsResponse,
     repository_service_client::RepositoryServiceClient,
 };
+use jiff::Timestamp;
 use tonic::{Request, metadata::MetadataValue};
 use uuid::Uuid;
 
@@ -227,7 +227,7 @@ fn validate_event(event: &RepositoryAuditEvent) -> Result<(), Box<dyn Error>> {
             .idempotency_key
             .as_deref()
             .is_some_and(|key| key.parse::<Uuid>().is_err())
-        || DateTime::from_timestamp(event.created_at_unix_seconds, 0).is_none()
+        || Timestamp::from_second(event.created_at_unix_seconds).is_err()
         || matches!(outcome, RepositoryAuditOutcome::Accepted) != event.reason.is_none()
         || event.reason.as_deref().is_some_and(str::is_empty)
     {
@@ -266,9 +266,9 @@ fn write_markdown_event(
     output: &mut impl Write,
     event: &RepositoryAuditEvent,
 ) -> Result<(), Box<dyn Error>> {
-    let created_at = DateTime::from_timestamp(event.created_at_unix_seconds, 0)
-        .ok_or_else(|| std::io::Error::other("Forge returned an invalid audit timestamp"))?
-        .to_rfc3339_opts(SecondsFormat::Secs, true);
+    let created_at = Timestamp::from_second(event.created_at_unix_seconds)
+        .map_err(|_| std::io::Error::other("Forge returned an invalid audit timestamp"))?
+        .to_string();
     write!(
         output,
         "- {created_at} {} {} ",

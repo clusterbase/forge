@@ -14,6 +14,7 @@ use forge_core::{GitObjectId, GitObjectKind, GitRefName};
 use forge_git::{
     AdvertisedRef, PackDecodeError, PackObject, decode_receive_pack, upload_pack_advertisement,
 };
+use gix_error as _;
 use gix_hash as _;
 use gix_object as _;
 use gix_pack as _;

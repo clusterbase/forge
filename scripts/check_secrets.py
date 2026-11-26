@@ -27,11 +27,15 @@ def main():
             if not name:
                 continue
             source = ROOT / name
-            if source.is_symlink() or not source.exists():
+            target = Path(directory) / name
+            if source.is_symlink():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(os.fsencode(os.readlink(source)))
+                continue
+            if not source.exists():
                 continue
             if name in FIXTURES and hashlib.sha256(source.read_bytes()).hexdigest() == FIXTURES[name]:
                 continue
-            target = Path(directory) / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
         subprocess.run(

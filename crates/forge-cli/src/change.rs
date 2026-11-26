@@ -1,6 +1,5 @@
 use std::{error::Error, io::Write, path::Path};
 
-use chrono::{DateTime, SecondsFormat};
 use clap::{Arg, ArgAction, Command};
 use forge_core::{ActorHandle, CollaborationContent, GitObjectId, GitRefName};
 use forge_protocol::v1::{
@@ -8,6 +7,7 @@ use forge_protocol::v1::{
     CreateChangeRequest, ListChangesRequest, ListChangesResponse,
     change_service_client::ChangeServiceClient,
 };
+use jiff::Timestamp;
 use tonic::{Request, metadata::MetadataValue};
 use uuid::Uuid;
 
@@ -377,8 +377,8 @@ fn validate_change_summary(change: &ChangeSummary) -> Result<(), Box<dyn Error>>
     }
     let _base_ref = GitRefName::new(change.base_ref_name.clone())?;
     let _head_ref = GitRefName::new(change.head_ref_name.clone())?;
-    DateTime::from_timestamp(change.created_at_unix_seconds, 0)
-        .ok_or_else(|| std::io::Error::other("Forge returned an invalid change timestamp"))?;
+    Timestamp::from_second(change.created_at_unix_seconds)
+        .map_err(|_| std::io::Error::other("Forge returned an invalid change timestamp"))?;
     Ok(())
 }
 
@@ -442,9 +442,9 @@ fn write_view_markdown(
         .revision
         .as_ref()
         .ok_or_else(|| std::io::Error::other("Forge omitted the change revision"))?;
-    let created_at = DateTime::from_timestamp(change.created_at_unix_seconds, 0)
-        .ok_or_else(|| std::io::Error::other("Forge returned an invalid change timestamp"))?
-        .to_rfc3339_opts(SecondsFormat::Secs, true);
+    let created_at = Timestamp::from_second(change.created_at_unix_seconds)
+        .map_err(|_| std::io::Error::other("Forge returned an invalid change timestamp"))?
+        .to_string();
     write!(output, "# ")?;
     write_safe_text(output, &change.title)?;
     writeln!(output)?;

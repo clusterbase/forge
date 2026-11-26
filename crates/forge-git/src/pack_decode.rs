@@ -141,28 +141,32 @@ fn decode_entries(
         let resolve = |id: &gix_hash::oid, out: &mut Vec<u8>| {
             let id = sha1_id(id.as_bytes());
             if let Some(entry) = resolved_entries.get(&id) {
-                return Some(ResolvedBase::InPack(entry.clone()));
+                return Ok(Some(ResolvedBase::InPack(entry.clone())));
             }
-            bases.get(&id).map(|base| {
+            Ok(bases.get(&id).map(|base| {
                 out.clear();
                 out.extend_from_slice(base.body);
                 ResolvedBase::OutOfPack {
                     kind: base.kind,
                     end: out.len(),
                 }
-            })
+            }))
         };
         let outcome =
             match file.decode_entry(entry.clone(), &mut body, &mut inflate, &resolve, &mut cache) {
                 Ok(outcome) => outcome,
-                Err(gix_pack::data::decode::Error::DeltaBaseUnresolved(id)) => {
+                Err(error) => {
+                    let Some(gix_pack::data::decode::DeltaBaseUnresolved(id)) =
+                        error.downcast_any_ref()
+                    else {
+                        return Err(git_error(error));
+                    };
                     waiting
                         .entry(sha1_id(id.as_bytes()))
                         .or_default()
                         .push(entry);
                     continue;
                 }
-                Err(error) => return Err(git_error(error)),
             };
         let length = u64::try_from(body.len()).unwrap_or(u64::MAX);
         total_bytes = total_bytes
@@ -582,10 +586,7 @@ mod tests {
         pack
     }
 
-    fn git_object_id(
-        kind: GitObjectKind,
-        body: &[u8],
-    ) -> Result<GitObjectId, gix_hash::hasher::Error> {
+    fn git_object_id(kind: GitObjectKind, body: &[u8]) -> Result<GitObjectId, gix_error::Error> {
         let id = gix_object::compute_hash(gix_hash::Kind::Sha1, gix_object_kind(kind), body)?;
         let mut digest = [0; 20];
         digest.copy_from_slice(id.as_slice());

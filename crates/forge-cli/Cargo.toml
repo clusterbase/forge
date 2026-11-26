@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 base64.workspace = true
 clap.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 forge-core.workspace = true
 forge-objects = { version = "=0.1.0", path = "../forge-objects" }
 forge-protocol.workspace = true

@@ -36,8 +36,8 @@
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "2.14.0",
-    "@storybook/addon-docs": "10.6.8",
-    "@storybook/react-vite": "10.6.8",
+    "@storybook/addon-docs": "10.6.9",
+    "@storybook/react-vite": "10.6.9",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.2",
     "@types/node": "26.2.0",
@@ -45,10 +45,15 @@
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.1.0",
     "jsdom": "30.0.1",
-    "storybook": "10.6.8",
+    "storybook": "10.6.9",
     "typescript": "7.0.2",
-    "vite": "8.2.2",
-    "vitest": "4.1.11"
+    "vite": "8.4.0",
+    "vitest": "4.1.12"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "@joshwooding/vite-plugin-react-docgen-typescript": {
+      "glob": "14.0.6"
+    }
+  }
 }

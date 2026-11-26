@@ -269,6 +269,7 @@ where
     let entries = objects.map(move |object| {
         object
             .and_then(|object| owned_pack_entry(&object, &mut total_object_bytes))
+            .map_err(|error| gix_error::Exn::from(error).into_error())
             .map(|entry| vec![entry])
     });
     let mut encoder = gix_pack::data::output::bytes::FromEntriesIter::new(

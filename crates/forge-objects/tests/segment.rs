@@ -10,7 +10,7 @@ use forge_objects::{
 use futures_util as _;
 use git2 as _;
 use gix_actor as _;
-use gix_date as _;
+use gix_error as _;
 use gix_hash as _;
 use gix_object as _;
 use object_store as _;

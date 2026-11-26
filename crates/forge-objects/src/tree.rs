@@ -104,7 +104,7 @@ fn parse_tree_with_limit(data: &[u8], maximum: usize) -> Result<Vec<GitTreeEntry
 pub enum TreeParseError {
     /// The tree body did not follow Git's object grammar.
     #[error("invalid Git tree")]
-    InvalidObject(#[source] gix_object::decode::Error),
+    InvalidObject(#[source] gix_error::Error),
     /// An entry name was empty or contained a path separator.
     #[error("Git tree contains an invalid entry name")]
     InvalidName,

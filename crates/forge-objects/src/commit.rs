@@ -142,11 +142,11 @@ fn signature(raw: &[u8]) -> Result<GitSignature, CommitParseError> {
 pub enum CommitParseError {
     /// The commit body did not follow Git's object grammar.
     #[error("invalid Git commit: {0}")]
-    InvalidObject(#[source] gix_object::decode::Error),
+    InvalidObject(#[source] gix_error::Error),
     /// An author or committer signature was malformed.
     #[error("invalid Git signature")]
     InvalidSignature,
     /// An author or committer timestamp was malformed.
     #[error("invalid Git signature timestamp: {0}")]
-    InvalidSignatureTime(#[source] gix_date::Error),
+    InvalidSignatureTime(#[source] gix_error::Error),
 }

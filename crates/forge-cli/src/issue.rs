@@ -1,6 +1,5 @@
 use std::{error::Error, io::Write};
 
-use chrono::{DateTime, SecondsFormat};
 use clap::{Arg, Command};
 use forge_core::{CollaborationContent, IssueCommentBody};
 use forge_protocol::v1::{
@@ -8,6 +7,7 @@ use forge_protocol::v1::{
     IssueState, IssueStateFilter, ListIssueCommentsRequest, ListIssueCommentsResponse,
     ListIssuesRequest, SetIssueStateRequest, issue_service_client::IssueServiceClient,
 };
+use jiff::Timestamp;
 use tonic::{Request, metadata::MetadataValue};
 use uuid::Uuid;
 
@@ -243,9 +243,9 @@ fn write_issue_markdown(
 ) -> Result<(), Box<dyn Error>> {
     let content = CollaborationContent::issue(issue.title.clone(), issue.body.clone())?;
     let state = issue_state_name(issue.state)?;
-    let created_at = DateTime::from_timestamp(issue.created_at_unix_seconds, 0)
-        .ok_or_else(|| std::io::Error::other("Forge returned an invalid issue timestamp"))?
-        .to_rfc3339_opts(SecondsFormat::Secs, true);
+    let created_at = Timestamp::from_second(issue.created_at_unix_seconds)
+        .map_err(|_| std::io::Error::other("Forge returned an invalid issue timestamp"))?
+        .to_string();
     writeln!(output, "# {}", content.title())?;
     writeln!(output)?;
     writeln!(output, "- Issue: #{}", issue.number)?;
@@ -278,9 +278,9 @@ fn write_comment_markdown(
     comment: &IssueComment,
 ) -> Result<(), Box<dyn Error>> {
     let body = IssueCommentBody::new(comment.body.clone())?;
-    let created_at = DateTime::from_timestamp(comment.created_at_unix_seconds, 0)
-        .ok_or_else(|| std::io::Error::other("Forge returned an invalid comment timestamp"))?
-        .to_rfc3339_opts(SecondsFormat::Secs, true);
+    let created_at = Timestamp::from_second(comment.created_at_unix_seconds)
+        .map_err(|_| std::io::Error::other("Forge returned an invalid comment timestamp"))?
+        .to_string();
     writeln!(output)?;
     writeln!(output, "### {} · {created_at}", comment.author)?;
     writeln!(output)?;

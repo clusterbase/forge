@@ -1,13 +1,13 @@
 use std::{error::Error, io::Write, path::Path};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use chrono::{DateTime, SecondsFormat};
 use clap::{Arg, Command};
 use forge_core::GitRefName;
 use forge_protocol::v1::{
     CommitSummary, GetCommitRequest, GetCommitResponse, GitSignature, ListCommitsRequest,
     ListCommitsResponse, source_service_client::SourceServiceClient,
 };
+use jiff::Timestamp;
 use tonic::{Request, metadata::MetadataValue};
 
 use crate::{
@@ -254,9 +254,9 @@ fn write_markdown(
             .author
             .as_ref()
             .ok_or_else(|| std::io::Error::other("Forge returned a commit without its author"))?;
-        let timestamp = DateTime::from_timestamp(author.timestamp_seconds, 0)
-            .ok_or_else(|| std::io::Error::other("Forge returned an invalid commit timestamp"))?
-            .to_rfc3339_opts(SecondsFormat::Secs, true);
+        let timestamp = Timestamp::from_second(author.timestamp_seconds)
+            .map_err(|_| std::io::Error::other("Forge returned an invalid commit timestamp"))?
+            .to_string();
         write!(output, "- `{}` ", short_id(&commit.commit_id)?)?;
         write_terminal_safe(output, subject(&commit.message))?;
         write!(output, " — ")?;

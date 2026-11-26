@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package forge.v1;
+
+service ActorService {
+  // Claims or updates the caller's unique canonical Forge handle.
+  rpc SetHandle(SetActorHandleRequest) returns (SetActorHandleResponse);
+}
+
+// One authenticated actor handle update.
+message SetActorHandleRequest {
+  // Unique canonical public handle requested by the caller.
+  string handle = 1;
+}
+
+// The caller's durable Forge actor identity.
+message Actor {
+  // Stable Forge actor UUID.
+  string actor_id = 1;
+  // Unique canonical public handle.
+  string handle = 2;
+}
+
+// Result of claiming or updating a handle.
+message SetActorHandleResponse {
+  // Updated actor identity.
+  Actor actor = 1;
+}

@@ -1,0 +1,165 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+/* State variants used by the shadcn components in src/components/ui. */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-disabled {
+  &:where([data-disabled="true"]),
+  &:where([data-disabled]:not([data-disabled="false"])) {
+    @slot;
+  }
+}
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --color-success-foreground: var(--success-foreground);
+    --color-success: var(--success);
+    --color-merged: var(--merged);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Surfaces lean slightly cool (blue above green above red), given as the palette's own hex values; text and borders stay achromatic. */
+:root {
+    --background: oklch(0.985 0 0);
+    --foreground: oklch(0.17 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.17 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.17 0 0);
+    --primary: oklch(0.21 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: #eeeff1;
+    --secondary-foreground: oklch(0.21 0 0);
+    --muted: #f0f1f3;
+    --muted-foreground: oklch(0.5 0 0);
+    --accent: #ebecef;
+    --accent-foreground: oklch(0.21 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --success: oklch(0.6 0.16 152);
+    --success-foreground: oklch(1 0 0);
+    --merged: oklch(0.55 0.2 295);
+    --border: oklch(0.915 0 0);
+    --input: oklch(0.89 0 0);
+    --ring: oklch(0.708 0 0);
+    --radius: 0.625rem;
+}
+
+.dark {
+    --background: #101112;
+    --foreground: oklch(0.94 0 0);
+    --card: #17181a;
+    --card-foreground: oklch(0.94 0 0);
+    --popover: #1e1f21;
+    --popover-foreground: oklch(0.94 0 0);
+    --primary: oklch(0.94 0 0);
+    --primary-foreground: #141516;
+    --secondary: #2c2d31;
+    --secondary-foreground: oklch(0.94 0 0);
+    --muted: #222326;
+    --muted-foreground: #909296;
+    --accent: #2a2b2f;
+    --accent-foreground: oklch(0.97 0 0);
+    --destructive: oklch(0.68 0.19 24);
+    --success: oklch(0.62 0.16 152);
+    --success-foreground: oklch(0.99 0 0);
+    --merged: oklch(0.7 0.16 295);
+    --border: oklch(1 0 0 / 8%);
+    --input: oklch(1 0 0 / 12%);
+    --ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+
+/*
+ * Native selects draw their arrow flush against the edge; this one sits inside the padding.
+ * A data URL cannot read a variable, so each stroke repeats that theme's --muted-foreground.
+ */
+@utility select-chevron {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23636363' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.625rem center;
+  background-size: 1rem;
+  @variant dark {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23909296' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+}
+
+/* Rendered repository Markdown (README). */
+.markdown {
+  @apply text-[15px] leading-7 break-words;
+}
+.markdown > :first-child { @apply mt-0; }
+.markdown > :last-child { @apply mb-0; }
+.markdown h1 { @apply mt-8 mb-4 text-2xl font-semibold tracking-tight; }
+.markdown h2 { @apply mt-8 mb-3 text-xl font-semibold tracking-tight; }
+.markdown h3 { @apply mt-6 mb-2 text-base font-semibold; }
+.markdown h4, .markdown h5, .markdown h6 { @apply mt-6 mb-2 text-sm font-semibold; }
+.markdown p, .markdown ul, .markdown ol, .markdown blockquote, .markdown pre, .markdown table { @apply my-4; }
+.markdown ul { @apply list-disc pl-6; }
+.markdown ol { @apply list-decimal pl-6; }
+.markdown li { @apply my-1; }
+.markdown li > ul, .markdown li > ol { @apply my-1; }
+.markdown a { @apply font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground; }
+.markdown blockquote { @apply border-l-2 pl-4 text-muted-foreground; }
+.markdown hr { @apply my-8; }
+.markdown code { @apply rounded-md bg-muted px-1.5 py-0.5 font-mono text-[13px]; }
+.markdown pre { @apply overflow-x-auto rounded-lg border bg-background p-4 text-[13px] leading-6; }
+.markdown pre code { @apply bg-transparent p-0; }
+.markdown table { @apply block w-max max-w-full overflow-x-auto text-sm; }
+.markdown th, .markdown td { @apply border px-3 py-1.5 text-left; }
+.markdown th { @apply bg-muted/50 font-medium; }
+.markdown input[type="checkbox"] { @apply mr-2; }

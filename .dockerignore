@@ -1,0 +1,14 @@
+*
+!Cargo.toml
+!Cargo.lock
+!clippy.toml
+!crates
+!crates/**
+!apps
+!apps/forge
+!apps/forge/**
+apps/forge/node_modules
+apps/forge/dist
+apps/forge/*.tsbuildinfo
+
+!LICENSE

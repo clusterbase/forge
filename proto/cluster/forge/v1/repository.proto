@@ -1,0 +1,456 @@
+syntax = "proto3";
+
+package forge.v1;
+
+service RepositoryService {
+  // Creates one repository and grants its creator write permission.
+  rpc CreateRepository(CreateRepositoryRequest) returns (CreateRepositoryResponse);
+  // Lists one bounded page of repositories readable by the caller.
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse);
+  // Returns one owner/name repository readable by the caller.
+  rpc GetRepository(GetRepositoryRequest) returns (GetRepositoryResponse);
+  // Lists one bounded page of published branches from a readable repository.
+  rpc ListBranches(ListBranchesRequest) returns (ListBranchesResponse);
+  // Lists newest-first mutation history for a readable repository.
+  rpc ListRepositoryAuditEvents(ListRepositoryAuditEventsRequest) returns (ListRepositoryAuditEventsResponse);
+  // Returns an opaque cursor at a readable repository's current event checkpoint.
+  rpc GetRepositoryEventCheckpoint(GetRepositoryEventCheckpointRequest) returns (GetRepositoryEventCheckpointResponse);
+  // Streams durable repository events from an optional resumable checkpoint.
+  rpc WatchRepositoryEvents(WatchRepositoryEventsRequest) returns (stream WatchRepositoryEventsResponse);
+  // Creates, replaces, or removes one protected-branch policy.
+  rpc SetProtectedRef(SetProtectedRefRequest) returns (SetProtectedRefResponse);
+  // Issues one short-lived opaque Git credential bound to a repository.
+  rpc IssueGitCredential(IssueGitCredentialRequest) returns (IssueGitCredentialResponse);
+  // Returns one authenticated accepted-push receipt.
+  rpc GetPublicationReceipt(GetPublicationReceiptRequest) returns (GetPublicationReceiptResponse);
+  // Verifies one repository's current published graph against authoritative storage.
+  rpc CheckRepository(CheckRepositoryRequest) returns (CheckRepositoryResponse);
+}
+
+// Authenticated control operations for one resumable empty-repository import.
+service RepositoryImportService {
+  // Starts or resumes an import bound to one complete source snapshot.
+  rpc BeginRepositoryImport(BeginRepositoryImportRequest) returns (RepositoryImportStatus);
+  // Returns the durable progress of one actor-owned import.
+  rpc GetRepositoryImport(GetRepositoryImportRequest) returns (RepositoryImportStatus);
+  // Stages one bounded page of final branch and tag targets.
+  rpc StageRepositoryImportRefs(StageRepositoryImportRefsRequest) returns (ImportRefPageReceipt);
+  // Seals, validates, and atomically publishes the complete import.
+  rpc FinalizeRepositoryImport(FinalizeRepositoryImportRequest) returns (FinalizeRepositoryImportResponse);
+}
+
+// One repository visible to the authenticated caller.
+message Repository {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string name = 3;
+  // Canonical fully qualified default branch ref.
+  string default_ref_name = 4;
+  // Caller's effective repository permission.
+  RepositoryPermission permission = 5;
+  // Current default-ref head; absent when the repository is empty.
+  optional RepositoryDefaultHead default_head = 6;
+}
+
+// Repository permissions exposed to authenticated clients.
+enum RepositoryPermission {
+  // Invalid default; successful responses never emit this value.
+  REPOSITORY_PERMISSION_UNSPECIFIED = 0;
+  // Read repository metadata and published source.
+  REPOSITORY_PERMISSION_READ = 1;
+  // Read and publish repository source.
+  REPOSITORY_PERMISSION_WRITE = 2;
+}
+
+// Exact current head of a repository's default ref.
+message RepositoryDefaultHead {
+  // Complete hexadecimal commit identifier.
+  string commit_id = 1;
+  // Publication generation that last moved the default ref.
+  int64 generation = 2;
+}
+
+// One bounded repository-discovery request.
+message ListRepositoriesRequest {
+  // Requested page size; zero selects the server default.
+  uint32 page_size = 1;
+  // Opaque token returned by the previous page; empty starts at the beginning.
+  string page_token = 2;
+}
+
+// One stable page of repositories readable by the caller.
+message ListRepositoriesResponse {
+  // Repositories ordered by owner, name, and durable identifier.
+  repeated Repository repositories = 1;
+  // Opaque next-page token; empty when this is the final page.
+  string next_page_token = 2;
+}
+
+// One canonical repository lookup.
+message GetRepositoryRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+}
+
+// One repository readable by the caller.
+message GetRepositoryResponse {
+  // Repository metadata and current default head.
+  Repository repository = 1;
+}
+
+// One published branch head.
+message Branch {
+  // Canonical fully qualified branch ref.
+  string ref_name = 1;
+  // Exact commit currently published at the branch.
+  string head_commit_id = 2;
+  // Publication generation that last moved the branch.
+  int64 generation = 3;
+  // Whether this is the repository's configured default branch.
+  bool is_default = 4;
+  // Required current approvals when this exact branch is protected.
+  optional uint32 required_approvals = 5;
+}
+
+// One bounded repository branch-list query.
+message ListBranchesRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+  // Requested page size; zero selects the server default.
+  uint32 page_size = 3;
+  // Opaque token returned by the previous page; empty starts at the first branch.
+  string page_token = 4;
+}
+
+// One ordered page of published repository branches.
+message ListBranchesResponse {
+  // Branches ordered by canonical ref name.
+  repeated Branch branches = 1;
+  // Opaque next-page token; empty when this is the final page.
+  string next_page_token = 2;
+}
+
+// One immutable repository mutation audit event.
+message RepositoryAuditEvent {
+  // Repository-local monotonic event sequence.
+  uint64 sequence = 1;
+  // Forge repository UUID.
+  string repository_id = 2;
+  // Canonical authenticated actor handle.
+  string actor = 3;
+  // Stable lowercase dotted operation identifier.
+  string operation = 4;
+  // Stable accepted or rejected outcome.
+  string outcome = 5;
+  // Bounded repository-local mutation target.
+  string target = 6;
+  // Stable rejection reason; absent for accepted events.
+  optional string reason = 7;
+  // Mutation idempotency UUID when the operation defines one.
+  optional string idempotency_key = 8;
+  // PostgreSQL event time as Unix seconds.
+  int64 created_at_unix_seconds = 9;
+  // Stable Forge UUID of the authenticated actor.
+  string actor_id = 10;
+}
+
+// One bounded repository audit-history query.
+message ListRepositoryAuditEventsRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+  // Requested page size; zero selects the server default.
+  uint32 page_size = 3;
+  // Opaque token returned by the previous page; empty starts at the newest event.
+  string page_token = 4;
+}
+
+// One stable newest-to-oldest audit page.
+message ListRepositoryAuditEventsResponse {
+  // Repository mutation events ordered by descending sequence.
+  repeated RepositoryAuditEvent events = 1;
+  // Opaque next-page token; empty when this is the final page.
+  string next_page_token = 2;
+}
+
+// One authorized repository event checkpoint request.
+message GetRepositoryEventCheckpointRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+}
+
+// One opaque cursor at the repository's current durable event checkpoint.
+message GetRepositoryEventCheckpointResponse {
+  // Authenticated repository-bound cursor accepted by the event stream.
+  string cursor = 1;
+}
+
+// One authorized resumable repository event subscription.
+message WatchRepositoryEventsRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+  // Opaque cursor previously emitted by Forge; empty starts at the current checkpoint.
+  string cursor = 3;
+}
+
+// One stream checkpoint, optionally carrying its durable repository event.
+message WatchRepositoryEventsResponse {
+  // Opaque cursor that resumes strictly after this item.
+  string cursor = 1;
+  // Durable event at this cursor; absent for the initial subscription checkpoint.
+  optional RepositoryAuditEvent event = 2;
+}
+
+// One protected branch and its required current approval count.
+message ProtectedRefPolicy {
+  // Canonical fully qualified branch ref.
+  string ref_name = 1;
+  // Required number of current approvals.
+  uint32 required_approvals = 2;
+}
+
+// One idempotent protected-ref policy update.
+message SetProtectedRefRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string name = 3;
+  // Exact published default branch to protect, or branch policy to remove.
+  string ref_name = 4;
+  // Required approvals, or absent to remove protection.
+  optional uint32 required_approvals = 5;
+}
+
+// Durable result of one protected-ref update.
+message SetProtectedRefResponse {
+  // Current policy, absent after protection was removed.
+  optional ProtectedRefPolicy policy = 1;
+}
+
+// One canonical repository identity for Git credential issuance.
+message IssueGitCredentialRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+}
+
+// One short-lived credential for ordinary Git HTTPS authentication.
+message IssueGitCredentialResponse {
+  // Opaque secret returned once and stored only as a digest by Forge.
+  string token = 1;
+  // Credential expiration as Unix seconds.
+  int64 expires_at_unix_seconds = 2;
+}
+
+// One bounded repository-integrity operation.
+message CheckRepositoryRequest {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Attempt to refresh reachable disposable cache entries from authoritative storage.
+  bool repair_cache = 2;
+}
+
+// Summary of one healthy current published graph.
+message CheckRepositoryResponse {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Number of current published refs checked.
+  uint64 ref_count = 2;
+  // Number of distinct reachable Git objects checked.
+  uint64 object_count = 3;
+  // Total uncompressed bytes across distinct reachable objects.
+  uint64 object_bytes = 4;
+  // Whether reachable disposable cache refresh was attempted.
+  bool cache_refresh_attempted = 5;
+}
+
+// One exact accepted publication to retrieve.
+message GetPublicationReceiptRequest {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Publication-attempt UUID returned by the Git endpoint.
+  string receipt_id = 2;
+}
+
+// One accepted ref result within a publication receipt.
+message PublicationRefResult {
+  // Fully qualified ref name.
+  string ref_name = 1;
+  // Object ID before publication, absent when the ref was created.
+  optional string previous_object_id = 2;
+  // Object ID made visible by the publication, absent when the ref was deleted.
+  optional string new_object_id = 3;
+}
+
+// Durable receipt for one accepted Git push.
+message GetPublicationReceiptResponse {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Publication-attempt UUID identifying this receipt.
+  string receipt_id = 2;
+  // Repository generation created by the push.
+  int64 generation = 3;
+  // Forge actor UUID authenticated for the push.
+  string actor_id = 4;
+  // PostgreSQL publication time as Unix seconds.
+  int64 published_at_unix_seconds = 5;
+  // Accepted ref results, ordered by canonical ref name.
+  repeated PublicationRefResult refs = 6;
+}
+
+// One idempotent repository-creation command.
+message CreateRepositoryRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical fully qualified Git ref, such as refs/heads/main.
+  string default_ref_name = 2;
+  // Canonical repository name within the authenticated actor's namespace.
+  string name = 3;
+}
+
+// The durable repository created for the command.
+message CreateRepositoryResponse {
+  // Forge's UUID for the repository.
+  string repository_id = 1;
+  // Canonical default ref stored for the repository.
+  string default_ref_name = 2;
+  // Canonical handle of the repository owner.
+  string owner = 3;
+  // Canonical repository name within the owner's namespace.
+  string name = 4;
+}
+
+// Durable lifecycle state of a resumable repository import.
+enum RepositoryImportState {
+  // Invalid default; successful responses never emit this value.
+  REPOSITORY_IMPORT_STATE_UNSPECIFIED = 0;
+  // Bounded segments and ref pages may be staged.
+  REPOSITORY_IMPORT_STATE_ACTIVE = 1;
+  // The immutable manifests are closed to further staging.
+  REPOSITORY_IMPORT_STATE_SEALED = 2;
+  // One generation made the complete import visible.
+  REPOSITORY_IMPORT_STATE_PUBLISHED = 3;
+  // The attempt cannot be resumed or published.
+  REPOSITORY_IMPORT_STATE_FAILED = 4;
+}
+
+// One accepted immutable segment in a resumable import.
+message ImportSegmentReceipt {
+  // Stable zero-based segment position.
+  uint32 position = 1;
+  // SHA-256 checksum of the complete encoded segment.
+  bytes checksum = 2;
+  // Complete encoded segment length.
+  uint64 byte_length = 3;
+  // Number of unique objects in the segment.
+  uint64 object_count = 4;
+}
+
+// One accepted page of final refs in a resumable import.
+message ImportRefPageReceipt {
+  // Stable zero-based ref-page position.
+  uint32 position = 1;
+  // SHA-256 checksum of the canonical page entries.
+  bytes checksum = 2;
+  // Number of refs in the page.
+  uint64 ref_count = 3;
+}
+
+// Durable resumable state returned after every import control operation.
+message RepositoryImportStatus {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Caller-generated import-attempt UUID.
+  string attempt_id = 2;
+  // Current durable lifecycle state.
+  RepositoryImportState state = 3;
+  // SHA-256 digest of the complete source snapshot identity.
+  bytes snapshot_checksum = 4;
+  // Fixed attempt deadline as Unix seconds; absent after terminal completion.
+  optional int64 expires_at_unix_seconds = 5;
+  // Accepted immutable segments ordered by position.
+  repeated ImportSegmentReceipt segments = 6;
+  // Accepted final-ref pages ordered by position.
+  repeated ImportRefPageReceipt ref_pages = 7;
+}
+
+// One idempotent request to start or resume an empty-repository import.
+message BeginRepositoryImportRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+  // Caller-generated UUID retained across retries of the same source snapshot.
+  string attempt_id = 3;
+  // SHA-256 digest of object format, default branch, and canonical final refs.
+  bytes snapshot_checksum = 4;
+}
+
+// One actor-bound durable import-status request.
+message GetRepositoryImportRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+  // Existing import-attempt UUID.
+  string attempt_id = 3;
+}
+
+// One final branch or tag target in an import manifest.
+message RepositoryImportRef {
+  // Fully qualified `refs/heads/*` or `refs/tags/*` name.
+  string ref_name = 1;
+  // Complete hexadecimal Git object identifier.
+  string object_id = 2;
+}
+
+// One idempotent bounded final-ref page.
+message StageRepositoryImportRefsRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+  // Existing import-attempt UUID.
+  string attempt_id = 3;
+  // Stable zero-based page position.
+  uint32 position = 4;
+  // SHA-256 checksum of the canonical ordered entries.
+  bytes checksum = 5;
+  // Strictly bytewise-ordered branch and tag targets.
+  repeated RepositoryImportRef refs = 6;
+}
+
+// One idempotent request to publish an exact staged import manifest.
+message FinalizeRepositoryImportRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string name = 2;
+  // Existing import-attempt UUID.
+  string attempt_id = 3;
+  // Exact number of contiguous segment positions the client produced.
+  uint32 segment_count = 4;
+  // Exact number of contiguous ref-page positions the client produced.
+  uint32 ref_page_count = 5;
+}
+
+// Terminal result of a successfully published repository import.
+message FinalizeRepositoryImportResponse {
+  // Repository generation created by the import.
+  int64 generation = 1;
+}

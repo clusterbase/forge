@@ -1,0 +1,110 @@
+[workspace]
+members = [
+    "crates/forge-cli",
+    "crates/forge-protocol",
+    "crates/forge-core",
+    "crates/forge-git",
+    "crates/forge-objects",
+    "crates/forge-postgres",
+    "crates/forge-server",
+]
+resolver = "3"
+
+[workspace.dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "http2", "tokio"] }
+base64 = "=0.22.1"
+bstr = { version = "=1.13.1", default-features = false, features = ["std"] }
+clap = "=4.6.6"
+chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+forge-core = { version = "=0.1.0", path = "crates/forge-core" }
+forge-protocol = { version = "=0.1.0", path = "crates/forge-protocol" }
+flate2 = "=1.1.9"
+futures-util = "=0.3.34"
+getrandom = "=0.4.3"
+jsonwebtoken = { version = "=10.4.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+wiremock = "=0.6.5"
+git2 = { version = "=0.21.0", default-features = false, features = ["vendored-libgit2"] }
+home = "=0.5.12"
+hmac = "=0.13.0"
+gix-actor = "=0.41.2"
+gix-hash = { version = "=0.26.0", default-features = false, features = ["sha1"] }
+gix-date = "=0.15.6"
+gix-object = { version = "=0.63.0", default-features = false, features = ["sha1"] }
+gix-pack = { version = "=0.73.0", default-features = false, features = ["generate", "sha1"] }
+gix-packetline = { version = "=0.21.2", default-features = false, features = ["blocking-io"] }
+gix-zlib = "=0.1.0"
+gix-validate = "=0.11.3"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.11.0", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "=0.1.20", features = ["client", "client-legacy", "http1", "tokio"] }
+moka = { version = "=0.12.16", default-features = false, features = ["future", "sync"] }
+object_store = { version = "=0.14.1", default-features = false, features = ["aws", "gcp"] }
+prometheus-client = "=0.25.0"
+prost = "=0.14.4"
+prost-types = "=0.14.4"
+tonic-prost = "=0.14.6"
+tonic-prost-build = "=0.14.6"
+reqwest = { version = "=0.13.4", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.151"
+sha2 = "=0.11.0"
+tempfile = "=3.27.0"
+tokio = { version = "=1.53.3", features = ["fs", "io-util", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-postgres = { version = "=0.7.18", default-features = false, features = ["runtime", "with-uuid-1"] }
+tonic = "=0.14.6"
+tonic-web = "=0.14.6"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json"] }
+thiserror = "=2.0.20"
+toml_edit = { version = "=0.22.27", features = ["serde"] }
+ureq = "=3.4.0"
+url = "=2.5.8"
+uuid = { version = "=1.24.1", default-features = false, features = ["std", "v4"] }
+webbrowser = { version = "=1.2.4", features = ["hardened"] }
+
+[workspace.package]
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+# Keep this in step with rust-toolchain.toml.
+rust-version = "1.97.1"
+publish = false
+
+[workspace.lints.rust]
+warnings = "deny"
+unsafe_code = "forbid"
+missing_docs = "forbid"
+unreachable_pub = "forbid"
+unused_crate_dependencies = "forbid"
+unfulfilled_lint_expectations = "forbid"
+future_incompatible = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+unused = { level = "deny", priority = -1 }
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "forbid"
+bare_urls = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+# This restriction lint is enabled individually. Its threshold lives in
+# clippy.toml.
+excessive_nesting = "deny"
+allow_attributes = "forbid"
+allow_attributes_without_reason = "forbid"
+dbg_macro = "forbid"
+expect_used = "forbid"
+panic = "forbid"
+print_stderr = "forbid"
+print_stdout = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+unwrap_used = "forbid"
+
+# Implementation modules remain crate-private so unreachable_pub protects each
+# crate's public interface. Explicit pub(crate) is useful signal in that shape.
+redundant_pub_crate = "allow"

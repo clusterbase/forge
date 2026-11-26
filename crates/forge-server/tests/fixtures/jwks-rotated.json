@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "forge-test-rotated",
+      "alg": "RS256",
+      "use": "sig",
+      "n": "uczWnNco2aHLRjs_5K4SF-jwRMZ4BO1cp-4cM8w-UFWw-HOFAlzDo2TTe8ZZNvEAPxOcp7xqBkwN47yKbbrv1BLXZEsUL6ZSI6GaVcBX-w8OUZ2VxRCLO56m6PLyeeuADfC-ZF9vlqzo3pPJWiv8kImWK-qv-Okq1Ioh317_Yv7VhvXBdR6E4XGmGOGsf4vsIjWye50OzshhFmFqJZZcrknerqvvkvN7x_x3ep-IxkTglaqD9fElaqhpiozE0KGGQTCO9OG779ovQe3LUMTeW4uxNqQO85DeMh5oARAsOXA7FmwwqanR4_xuOz97_fwb-RrhvzU_LKEIdmkIPYpzhw",
+      "e": "AQAB"
+    }
+  ]
+}

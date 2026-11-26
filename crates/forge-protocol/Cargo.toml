@@ -1,0 +1,20 @@
+[package]
+name = "forge-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+prost.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+
+[dev-dependencies]
+prost-types.workspace = true
+tonic-prost-build.workspace = true
+
+# Generated transport bindings are checked by regeneration, not handwritten-code lints.
+[lints.rust]
+unsafe_code = "forbid"

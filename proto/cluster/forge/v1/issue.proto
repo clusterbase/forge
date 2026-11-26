@@ -1,0 +1,208 @@
+syntax = "proto3";
+
+package forge.v1;
+
+service IssueService {
+  // Creates or idempotently replays one repository issue.
+  rpc CreateIssue(CreateIssueRequest) returns (CreateIssueResponse);
+  // Returns one issue from a readable repository.
+  rpc GetIssue(GetIssueRequest) returns (GetIssueResponse);
+  // Lists the newest issues in one readable repository.
+  rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
+  // Closes or reopens one issue idempotently.
+  rpc SetIssueState(SetIssueStateRequest) returns (SetIssueStateResponse);
+  // Creates or idempotently replays one comment on a readable issue.
+  rpc CreateIssueComment(CreateIssueCommentRequest) returns (CreateIssueCommentResponse);
+  // Lists one bounded page of comments from a readable issue.
+  rpc ListIssueComments(ListIssueCommentsRequest) returns (ListIssueCommentsResponse);
+}
+
+// Durable issue lifecycle state.
+enum IssueState {
+  // No lifecycle state was supplied.
+  ISSUE_STATE_UNSPECIFIED = 0;
+  // The issue remains active.
+  ISSUE_STATE_OPEN = 1;
+  // The issue is complete or no longer active.
+  ISSUE_STATE_CLOSED = 2;
+}
+
+// State selection for an issue listing.
+enum IssueStateFilter {
+  // Include every lifecycle state.
+  ISSUE_STATE_FILTER_ALL = 0;
+  // Include only open issues.
+  ISSUE_STATE_FILTER_OPEN = 1;
+  // Include only closed issues.
+  ISSUE_STATE_FILTER_CLOSED = 2;
+}
+
+// One durable repository issue.
+message Issue {
+  // Durable issue UUID.
+  string issue_id = 1;
+  // Durable repository UUID.
+  string repository_id = 2;
+  // Positive repository-local issue number.
+  uint64 number = 3;
+  // Canonical handle of the creating actor.
+  string author = 4;
+  // Bounded non-empty title.
+  string title = 5;
+  // Bounded body, which may be empty.
+  string body = 6;
+  // Creation time as Unix seconds.
+  int64 created_at_unix_seconds = 7;
+  // Current durable lifecycle state.
+  IssueState state = 8;
+}
+
+// Lightweight issue metadata returned by repository listings.
+message IssueSummary {
+  // Durable issue UUID.
+  string issue_id = 1;
+  // Durable repository UUID.
+  string repository_id = 2;
+  // Positive repository-local issue number.
+  uint64 number = 3;
+  // Canonical handle of the creating actor.
+  string author = 4;
+  // Bounded non-empty title.
+  string title = 5;
+  // Creation time as Unix seconds.
+  int64 created_at_unix_seconds = 6;
+  // Current durable lifecycle state.
+  IssueState state = 7;
+}
+
+// One idempotent issue-creation command.
+message CreateIssueRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Bounded non-empty title.
+  string title = 4;
+  // Bounded body, which may be empty.
+  string body = 5;
+}
+
+// The durable issue created by the command.
+message CreateIssueResponse {
+  // Created or idempotently replayed issue.
+  Issue issue = 1;
+}
+
+// One repository-scoped issue lookup.
+message GetIssueRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string repository = 2;
+  // Positive repository-local issue number.
+  uint64 number = 3;
+}
+
+// One complete durable issue.
+message GetIssueResponse {
+  // Requested issue.
+  Issue issue = 1;
+}
+
+// One bounded repository issue-list query.
+message ListIssuesRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string repository = 2;
+  // Maximum number of newest issues to return, from 1 through 100.
+  uint32 limit = 3;
+  // Lifecycle states to include.
+  IssueStateFilter state = 4;
+}
+
+// Newest repository issues ordered by descending issue number.
+message ListIssuesResponse {
+  // Bounded issue results.
+  repeated IssueSummary issues = 1;
+}
+
+// One idempotent issue-state transition.
+message SetIssueStateRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Positive repository-local issue number.
+  uint64 issue_number = 4;
+  // Requested lifecycle state; must be open or closed.
+  IssueState state = 5;
+}
+
+// Durable result of one issue-state transition.
+message SetIssueStateResponse {
+  // Positive repository-local issue number.
+  uint64 issue_number = 1;
+  // Requested state recorded by the idempotent command.
+  IssueState state = 2;
+}
+
+// One durable issue discussion comment.
+message IssueComment {
+  // Durable comment UUID.
+  string comment_id = 1;
+  // Durable parent issue UUID.
+  string issue_id = 2;
+  // Canonical handle of the commenting actor.
+  string author = 3;
+  // Bounded non-empty comment body.
+  string body = 4;
+  // Creation time as Unix seconds.
+  int64 created_at_unix_seconds = 5;
+}
+
+// One idempotent issue-comment creation command.
+message CreateIssueCommentRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Positive repository-local issue number.
+  uint64 issue_number = 4;
+  // Bounded non-empty comment body.
+  string body = 5;
+}
+
+// The durable issue comment created by the command.
+message CreateIssueCommentResponse {
+  // Created or idempotently replayed comment.
+  IssueComment comment = 1;
+}
+
+// One bounded issue-comment list query.
+message ListIssueCommentsRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string repository = 2;
+  // Positive repository-local issue number.
+  uint64 issue_number = 3;
+  // Requested page size; zero selects the server default.
+  uint32 page_size = 4;
+  // Opaque token returned by the previous page; empty starts at the first comment.
+  string page_token = 5;
+}
+
+// One ordered page of issue discussion comments.
+message ListIssueCommentsResponse {
+  // Comments ordered from oldest to newest.
+  repeated IssueComment comments = 1;
+  // Opaque next-page token; empty when this is the final page.
+  string next_page_token = 2;
+}

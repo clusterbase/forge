@@ -1,0 +1,1 @@
+DROP FUNCTION compare_and_swap_ref(UUID, TEXT, BYTEA, BYTEA, BIGINT);

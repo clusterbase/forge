@@ -1,0 +1,47 @@
+[package]
+name = "forge-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+jsonwebtoken.workspace = true
+serde.workspace = true
+forge-core.workspace = true
+forge-git = { version = "=0.1.0", path = "../forge-git" }
+forge-objects = { version = "=0.1.0", path = "../forge-objects" }
+forge-postgres = { version = "=0.1.0", path = "../forge-postgres" }
+forge-protocol.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+moka.workspace = true
+prometheus-client.workspace = true
+prost.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tonic.workspace = true
+tonic-web.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+wiremock.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+
+[lints]
+workspace = true

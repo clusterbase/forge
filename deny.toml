@@ -1,0 +1,64 @@
+# Reviewed dependency policy for Forge, enforced by `make deny` inside
+# `make check`. Add exceptions only with a reason and removal condition.
+
+[graph]
+targets = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+]
+all-features = true
+
+[advisories]
+unmaintained = "workspace"
+unsound = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+confidence-threshold = 0.93
+# The workspace starts dependency-free, so approved licenses need not all be
+# present in every lockfile revision.
+unused-allowed-license = "allow"
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+skip = [
+    # Explicit transitive splits formerly hidden by the cluster-auth skip-tree.
+    # Remove each exception when its older consumers adopt the current generation.
+    { crate = "base64@0.22", reason = "HTTP, PostgreSQL and JWT dependencies remain on base64 0.22; ureq uses 0.23" },
+    { crate = "getrandom@0.2", reason = "ring remains on getrandom 0.2 while Forge uses 0.4" },
+    { crate = "syn@2", reason = "existing derives remain on syn 2 while newer derives use syn 3" },
+    { crate = "untrusted@0.7", reason = "aws-lc-rs uses untrusted 0.7 while ring uses 0.9" },
+    # object_store's S3 checksum dependency has not yet moved from RustCrypto
+    # digest 0.10 to 0.11. Remove both exceptions when crc-fast updates.
+    { crate = "crypto-common@0.1", reason = "object_store S3 checksum dependency remains on digest 0.10" },
+    { crate = "digest@0.10", reason = "object_store S3 checksum dependency remains on digest 0.10" },
+    # gix-hash uses Git-compatible collision detection through sha1-checked,
+    # which has not yet moved from RustCrypto 0.10 to 0.11.
+    { crate = "block-buffer@0.10", reason = "gix SHA-1 collision detection remains on RustCrypto 0.10" },
+    { crate = "cpufeatures@0.2", reason = "gix SHA-1 collision detection remains on RustCrypto 0.10" },
+    # Tonic and Prost currently retain older build-time collection helpers.
+    # Remove when prost-derive uses itertools 0.15.
+    { crate = "itertools@0.14", reason = "prost-derive has not moved to itertools 0.15" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+required-git-spec = "tag"
+allow-git = []

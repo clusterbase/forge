@@ -1,0 +1,19 @@
+# Lint configuration values only. Lint levels live in Cargo.toml so that
+# workspace lint policy changes are reviewed in one place.
+
+# Maximum lines per function before failing Clippy.
+too-many-lines-threshold = 80
+
+# Maximum function arguments before failing Clippy.
+too-many-arguments-threshold = 6
+
+# Maximum block nesting depth before failing Clippy. The default of zero
+# disables clippy::excessive_nesting, so the workspace denial requires this.
+excessive-nesting-threshold = 5
+
+# Fail before Clippy's default type complexity score of 250.
+type-complexity-threshold = 200
+
+# Tests follow the same no-unwrap and no-expect policy as production code.
+allow-expect-in-tests = false
+allow-unwrap-in-tests = false

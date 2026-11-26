@@ -1,0 +1,242 @@
+syntax = "proto3";
+
+package forge.v1;
+
+service SourceService {
+  // Reads one exact commit currently published at a repository ref.
+  rpc GetCommit(GetCommitRequest) returns (GetCommitResponse);
+  // Lists one stable page of a branch's first-parent commit history.
+  rpc ListCommits(ListCommitsRequest) returns (ListCommitsResponse);
+  // Reads one tree by path from an exact published generation.
+  rpc GetTree(GetTreeRequest) returns (GetTreeResponse);
+  // Streams one blob by path from an exact published generation.
+  rpc GetBlob(GetBlobRequest) returns (stream GetBlobResponse);
+  // Compares the recursive leaf state of two exact published ref heads.
+  rpc CompareCommits(CompareCommitsRequest) returns (CompareCommitsResponse);
+}
+
+// One bounded branch-history page request.
+message ListCommitsRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string repository = 2;
+  // Canonical fully qualified branch ref; empty selects the repository default.
+  string ref_name = 3;
+  // Requested page size; zero selects the server default.
+  uint32 page_size = 4;
+  // Opaque token returned by the previous page; empty starts at the branch head.
+  string page_token = 5;
+}
+
+// One stable generation-pinned page of first-parent commits.
+message ListCommitsResponse {
+  // Ref that established visibility for this history snapshot.
+  string ref_name = 1;
+  // Exact branch head at the start of pagination.
+  string head_commit_id = 2;
+  // Publication generation that established the snapshot.
+  int64 generation = 3;
+  // Newest-to-oldest first-parent commits in this page.
+  repeated CommitSummary commits = 4;
+  // Opaque next-page token; empty when this is the final page.
+  string next_page_token = 5;
+}
+
+// Bounded fields used by branch commit history.
+message CommitSummary {
+  // Canonical hexadecimal commit identifier.
+  string commit_id = 1;
+  // Parent commit identifiers in encoded order.
+  repeated string parent_ids = 2;
+  // Git author identity.
+  GitSignature author = 3;
+  // Git committer identity.
+  GitSignature committer = 4;
+  // Byte-preserving commit message.
+  bytes message = 5;
+}
+
+// One exact ref-pinned commit lookup.
+message GetCommitRequest {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Canonical fully qualified ref used as the visibility root.
+  string ref_name = 2;
+  // Complete hexadecimal Git object identifier expected at the ref.
+  string commit_id = 3;
+}
+
+// Structured fields from the visible Git commit.
+message GetCommitResponse {
+  // Canonical hexadecimal commit identifier.
+  string commit_id = 1;
+  // Ref that established visibility for this response.
+  string ref_name = 2;
+  // Publication generation that last moved the ref.
+  int64 generation = 3;
+  // Canonical hexadecimal root tree identifier.
+  string tree_id = 4;
+  // Parent commit identifiers in encoded order.
+  repeated string parent_ids = 5;
+  // Git author identity.
+  GitSignature author = 6;
+  // Git committer identity.
+  GitSignature committer = 7;
+  // Optional declared commit-message encoding.
+  optional bytes encoding = 8;
+  // Byte-preserving commit message.
+  bytes message = 9;
+}
+
+// One byte-preserving Git author or committer identity.
+message GitSignature {
+  // Git identity display name.
+  bytes name = 1;
+  // Git identity email address.
+  bytes email = 2;
+  // Seconds since the Unix epoch.
+  int64 timestamp_seconds = 3;
+  // Signed timezone offset in seconds.
+  int32 timezone_offset_seconds = 4;
+}
+
+// One exact generation-pinned root-tree lookup.
+message GetTreeRequest {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Canonical fully qualified ref used as the visibility root.
+  string ref_name = 2;
+  // Complete hexadecimal commit identifier expected at the ref.
+  string commit_id = 3;
+  // Publication generation expected at the ref.
+  int64 generation = 4;
+  // Slash-separated byte-preserving path. Empty identifies the root tree.
+  bytes path = 5;
+}
+
+// Immediate entries from the requested commit's root tree.
+message GetTreeResponse {
+  // Canonical hexadecimal commit identifier.
+  string commit_id = 1;
+  // Ref that established visibility for this response.
+  string ref_name = 2;
+  // Publication generation used for the read.
+  int64 generation = 3;
+  // Canonical hexadecimal root tree identifier.
+  string tree_id = 4;
+  // Immediate tree entries in Git's encoded order.
+  repeated TreeEntry entries = 5;
+  // Resolved slash-separated byte-preserving path.
+  bytes path = 6;
+}
+
+// One byte-preserving Git tree entry.
+message TreeEntry {
+  // Entry name without requiring UTF-8.
+  bytes name = 1;
+  // Canonical hexadecimal object identifier.
+  string object_id = 2;
+  // Object kind implied by the Git tree mode.
+  TreeEntryKind kind = 3;
+  // Numeric Git tree mode, such as octal 100644 or 040000.
+  uint32 mode = 4;
+}
+
+// Object kinds that can be referenced by a Git tree.
+enum TreeEntryKind {
+  // Invalid default; successful responses never emit this value.
+  TREE_ENTRY_KIND_UNSPECIFIED = 0;
+  // A regular file, executable file, or symbolic link.
+  TREE_ENTRY_KIND_BLOB = 1;
+  // A nested directory tree.
+  TREE_ENTRY_KIND_TREE = 2;
+  // A submodule commit.
+  TREE_ENTRY_KIND_COMMIT = 3;
+}
+
+// One exact generation-pinned root-tree blob lookup.
+message GetBlobRequest {
+  // Forge repository UUID.
+  string repository_id = 1;
+  // Canonical fully qualified ref used as the visibility root.
+  string ref_name = 2;
+  // Complete hexadecimal commit identifier expected at the ref.
+  string commit_id = 3;
+  // Publication generation expected at the ref.
+  int64 generation = 4;
+  // Slash-separated byte-preserving path to the blob.
+  bytes path = 5;
+}
+
+// One ordered chunk of a byte-preserving Git blob body.
+message GetBlobResponse {
+  // Blob bytes; concatenating all chunks yields the exact Git blob body.
+  bytes data = 1;
+}
+
+// Two independently generation-pinned commits in one repository.
+message CompareCommitsRequest {
+  // Forge repository UUID shared by both targets.
+  string repository_id = 1;
+  // Fully qualified published base ref.
+  string base_ref_name = 2;
+  // Exact commit currently published at the base ref.
+  string base_commit_id = 3;
+  // Expected base-ref publication generation.
+  int64 base_generation = 4;
+  // Fully qualified published head ref.
+  string head_ref_name = 5;
+  // Exact commit currently published at the head ref.
+  string head_commit_id = 6;
+  // Expected head-ref publication generation.
+  int64 head_generation = 7;
+}
+
+// Bounded recursive leaf changes between two commits.
+message CompareCommitsResponse {
+  // Compared base commit.
+  string base_commit_id = 1;
+  // Compared base generation.
+  int64 base_generation = 2;
+  // Compared head commit.
+  string head_commit_id = 3;
+  // Compared head generation.
+  int64 head_generation = 4;
+  // Changed leaf paths in bytewise path order.
+  repeated PathChange changes = 5;
+}
+
+// One changed Git path. Tree entries are expanded recursively and omitted.
+message PathChange {
+  // Slash-separated byte-preserving path.
+  bytes path = 1;
+  // How the leaf changed.
+  PathChangeKind kind = 2;
+  // Base entry when the path existed in the base.
+  optional ComparedEntry old_entry = 3;
+  // Head entry when the path exists in the head.
+  optional ComparedEntry new_entry = 4;
+}
+
+// One leaf entry before or after a change.
+message ComparedEntry {
+  // Canonical hexadecimal Git object identifier.
+  string object_id = 1;
+  // Git leaf kind; tree values are never returned.
+  TreeEntryKind kind = 2;
+  // Numeric Git tree mode.
+  uint32 mode = 3;
+}
+
+// Kind of leaf-path change.
+enum PathChangeKind {
+  // Invalid default; successful responses never emit this value.
+  PATH_CHANGE_KIND_UNSPECIFIED = 0;
+  // Path exists only in the head.
+  PATH_CHANGE_KIND_ADDED = 1;
+  // Path exists only in the base.
+  PATH_CHANGE_KIND_DELETED = 2;
+  // Path exists in both commits with changed identity, kind, or mode.
+  PATH_CHANGE_KIND_MODIFIED = 3;
+}

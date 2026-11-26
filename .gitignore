@@ -1,0 +1,16 @@
+/target/
+
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.pyc
+
+apps/forge/node_modules/
+apps/forge/dist/
+apps/forge/storybook-static/
+apps/forge/*.tsbuildinfo
+
+
+.tools/

@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Object segment byte range in a storage contract test"
+condition = "AND"
+paths = ['''crates/forge-objects/src/object_store\.rs$''']
+regexTarget = "line"
+regexes = ['''^\s*\.read_range\(SEGMENT_KEY, 0\.\.SEGMENT_HEADER_LENGTH as u64\)\s*$''']

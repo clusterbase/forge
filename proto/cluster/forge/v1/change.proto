@@ -1,0 +1,387 @@
+syntax = "proto3";
+
+package forge.v1;
+
+service ChangeService {
+  // Creates or idempotently replays one immutable first revision.
+  rpc CreateChange(CreateChangeRequest) returns (CreateChangeResponse);
+  // Fast-forwards the default branch to one exact current change revision.
+  rpc MergeChange(MergeChangeRequest) returns (MergeChangeResponse);
+  // Replaces one open change's ordered direct dependencies.
+  rpc SetChangeDependencies(SetChangeDependenciesRequest) returns (SetChangeDependenciesResponse);
+  // Replaces one open parent change's required and informational review slices.
+  rpc SetChangeSlices(SetChangeSlicesRequest) returns (SetChangeSlicesResponse);
+  // Creates or idempotently replays one review of an exact current revision.
+  rpc CreateChangeReview(CreateChangeReviewRequest) returns (CreateChangeReviewResponse);
+  // Lists one bounded page of a change's review history.
+  rpc ListChangeReviews(ListChangeReviewsRequest) returns (ListChangeReviewsResponse);
+  // Returns one readable repository change by repository-local number.
+  rpc GetChange(GetChangeRequest) returns (GetChangeResponse);
+  // Explicitly closes or reopens a change; landed changes remain terminal.
+  rpc SetChangeState(SetChangeStateRequest) returns (SetChangeStateResponse);
+  // Lists one stable newest-to-oldest page of readable repository changes.
+  rpc ListChanges(ListChangesRequest) returns (ListChangesResponse);
+}
+
+// How a change references one repository issue.
+enum ChangeIssueRelation {
+  // Invalid placeholder; callers must choose an explicit relation.
+  CHANGE_ISSUE_RELATION_UNSPECIFIED = 0;
+  // Records context without changing issue state.
+  CHANGE_ISSUE_RELATION_RELATES = 1;
+  // Closes the issue only after the change lands on the default branch.
+  CHANGE_ISSUE_RELATION_CLOSES = 2;
+}
+
+// Durable lifecycle state of one change.
+enum ChangeState {
+  // Invalid placeholder; stored changes always have an explicit state.
+  CHANGE_STATE_UNSPECIFIED = 0;
+  // The change may receive revisions and be merged.
+  CHANGE_STATE_OPEN = 1;
+  // The selected revision landed in the target branch.
+  CHANGE_STATE_LANDED = 2;
+  // The change was closed without landing.
+  CHANGE_STATE_CLOSED = 3;
+}
+
+// One explicit outcome for an exact change revision.
+enum ChangeReviewDecision {
+  // Invalid placeholder; callers must choose an explicit outcome.
+  CHANGE_REVIEW_DECISION_UNSPECIFIED = 0;
+  // Leaves feedback without accepting or blocking the revision.
+  CHANGE_REVIEW_DECISION_COMMENT = 1;
+  // Accepts the exact reviewed revision.
+  CHANGE_REVIEW_DECISION_APPROVE = 2;
+  // Blocks the exact reviewed revision pending follow-up work.
+  CHANGE_REVIEW_DECISION_REQUEST_CHANGES = 3;
+}
+
+// Whether one review slice gates its parent change.
+enum ChangeSliceKind {
+  // Invalid placeholder; callers must choose an explicit kind.
+  CHANGE_SLICE_KIND_UNSPECIFIED = 0;
+  // The slice must be approved before its parent can merge.
+  CHANGE_SLICE_KIND_REQUIRED = 1;
+  // The slice is independently reviewable but does not gate its parent.
+  CHANGE_SLICE_KIND_INFORMATIONAL = 2;
+}
+
+// One repository-local review slice composed by a parent change.
+message ChangeSlice {
+  // Positive repository-local slice change number.
+  uint64 number = 1;
+  // Whether this slice gates its parent.
+  ChangeSliceKind kind = 2;
+}
+
+// The parent relationship of one review-slice change.
+message ChangeSliceParent {
+  // Positive repository-local parent change number.
+  uint64 number = 1;
+  // Whether this slice gates its parent.
+  ChangeSliceKind kind = 2;
+}
+
+// One repository-local issue link.
+message ChangeIssueLink {
+  // Positive repository-local issue number.
+  uint64 issue_number = 1;
+  // Explicit relation or closing behavior.
+  ChangeIssueRelation relation = 2;
+}
+
+// One exact immutable base/head revision.
+message ChangeRevision {
+  // Positive change-local revision number.
+  uint64 number = 1;
+  // Fully qualified base branch ref.
+  string base_ref_name = 2;
+  // Exact base commit ID.
+  string base_commit_id = 3;
+  // Publication generation that pinned the base ref.
+  int64 base_generation = 4;
+  // Fully qualified head branch ref.
+  string head_ref_name = 5;
+  // Exact head commit ID.
+  string head_commit_id = 6;
+  // Publication generation that pinned the head ref.
+  int64 head_generation = 7;
+}
+
+// One durable repository change at its current revision.
+message Change {
+  // Durable change UUID.
+  string change_id = 1;
+  // Durable repository UUID.
+  string repository_id = 2;
+  // Positive repository-local change number.
+  uint64 number = 3;
+  // Canonical handle of the creating actor.
+  string author = 4;
+  // Bounded non-empty title.
+  string title = 5;
+  // Bounded body, which may be empty.
+  string body = 6;
+  // Exact current revision.
+  ChangeRevision revision = 7;
+  // Repository issue links ordered by issue number.
+  repeated ChangeIssueLink issue_links = 8;
+  // Creation time as Unix seconds.
+  int64 created_at_unix_seconds = 9;
+  // Durable lifecycle state.
+  ChangeState state = 10;
+  // Direct dependency change numbers in declared order.
+  repeated uint64 dependency_numbers = 11;
+  // Review slices ordered by repository-local number.
+  repeated ChangeSlice slices = 12;
+  // Parent relationship when this change is a review slice.
+  ChangeSliceParent slice_parent = 13;
+}
+
+// Lightweight metadata returned by repository listings.
+message ChangeSummary {
+  // Durable change UUID.
+  string change_id = 1;
+  // Durable repository UUID.
+  string repository_id = 2;
+  // Positive repository-local change number.
+  uint64 number = 3;
+  // Canonical handle of the creating actor.
+  string author = 4;
+  // Bounded non-empty title.
+  string title = 5;
+  // Fully qualified base branch ref.
+  string base_ref_name = 6;
+  // Fully qualified head branch ref.
+  string head_ref_name = 7;
+  // Creation time as Unix seconds.
+  int64 created_at_unix_seconds = 8;
+}
+
+// One idempotent change-creation command.
+message CreateChangeRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Bounded non-empty title.
+  string title = 4;
+  // Bounded body, which may be empty.
+  string body = 5;
+  // Fully qualified base branch ref; empty selects the repository default.
+  string base_ref_name = 6;
+  // Fully qualified published head branch ref.
+  string head_ref_name = 7;
+  // Explicit repository issue links.
+  repeated ChangeIssueLink issue_links = 8;
+}
+
+// The durable change created by the command.
+message CreateChangeResponse {
+  // Created or idempotently replayed change.
+  Change change = 1;
+}
+
+// One idempotent fast-forward merge command.
+message MergeChangeRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Positive repository-local change number.
+  uint64 number = 4;
+  // Positive exact revision selected by the caller; zero is invalid.
+  // Retries retain this revision and the idempotency key, including after landing.
+  uint64 expected_revision_number = 5;
+}
+
+// Durable result of one merged change revision.
+message MergeChangeResponse {
+  // Durable change UUID.
+  string change_id = 1;
+  // Durable repository UUID.
+  string repository_id = 2;
+  // Repository-local change number.
+  uint64 number = 3;
+  // Exact merged revision number.
+  uint64 revision_number = 4;
+  // Exact commit published to the default branch.
+  string head_commit_id = 5;
+  // Repository generation that published the merge.
+  int64 generation = 6;
+}
+
+// One idempotent ordered dependency replacement.
+message SetChangeDependenciesRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Positive repository-local change number to update.
+  uint64 number = 4;
+  // Ordered repository-local direct dependency numbers.
+  repeated uint64 dependency_numbers = 5;
+}
+
+// Durable result of one dependency replacement.
+message SetChangeDependenciesResponse {
+  // Updated repository-local change number.
+  uint64 number = 1;
+  // Direct dependency numbers in declared order.
+  repeated uint64 dependency_numbers = 2;
+}
+
+// One idempotent complete review-slice replacement.
+message SetChangeSlicesRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Positive repository-local parent change number.
+  uint64 parent_number = 4;
+  // Complete desired review-slice set.
+  repeated ChangeSlice slices = 5;
+}
+
+// Durable result of one review-slice replacement.
+message SetChangeSlicesResponse {
+  // Updated repository-local parent change number.
+  uint64 parent_number = 1;
+  // Review slices ordered by repository-local number.
+  repeated ChangeSlice slices = 2;
+}
+
+// One durable revision-pinned review.
+message ChangeReview {
+  // Durable review UUID.
+  string review_id = 1;
+  // Durable reviewed change UUID.
+  string change_id = 2;
+  // Exact reviewed revision number.
+  uint64 revision_number = 3;
+  // Canonical handle of the reviewing actor.
+  string reviewer = 4;
+  // Explicit review outcome.
+  ChangeReviewDecision decision = 5;
+  // Optional bounded review body.
+  string body = 6;
+  // Whether this review targets the change's current revision.
+  bool is_current = 7;
+  // Creation time as Unix seconds.
+  int64 created_at_unix_seconds = 8;
+}
+
+// One idempotent exact-revision review command.
+message CreateChangeReviewRequest {
+  // Caller-generated UUID retained across transport retries.
+  string idempotency_key = 1;
+  // Canonical repository-owner handle.
+  string owner = 2;
+  // Canonical repository name within the owner.
+  string repository = 3;
+  // Positive repository-local change number.
+  uint64 change_number = 4;
+  // Exact current revision number being reviewed.
+  uint64 revision_number = 5;
+  // Explicit review outcome.
+  ChangeReviewDecision decision = 6;
+  // Optional bounded body; comment and request-changes reviews require it.
+  string body = 7;
+}
+
+// The durable review created by the command.
+message CreateChangeReviewResponse {
+  // Created or idempotently replayed review.
+  ChangeReview review = 1;
+}
+
+// One bounded change-review history query.
+message ListChangeReviewsRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string repository = 2;
+  // Positive repository-local change number.
+  uint64 change_number = 3;
+  // Requested page size; zero selects the server default.
+  uint32 page_size = 4;
+  // Opaque token returned by the previous page; empty starts at the first review.
+  string page_token = 5;
+}
+
+// One ordered page of revision-pinned reviews.
+message ListChangeReviewsResponse {
+  // Reviews ordered from newest to oldest.
+  repeated ChangeReview reviews = 1;
+  // Opaque next-page token; empty when this is the final page.
+  string next_page_token = 2;
+  // Current change revision used to classify review freshness.
+  uint64 current_revision_number = 3;
+}
+
+// One repository-scoped change lookup.
+message GetChangeRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string repository = 2;
+  // Positive repository-local change number.
+  uint64 number = 3;
+}
+
+// One readable repository change.
+message GetChangeResponse {
+  // Exact current change record.
+  Change change = 1;
+}
+
+// One bounded repository change-list query.
+message ListChangesRequest {
+  // Canonical repository-owner handle.
+  string owner = 1;
+  // Canonical repository name within the owner.
+  string repository = 2;
+  // Requested page size; zero selects the server default.
+  uint32 page_size = 3;
+  // Opaque token returned by the previous page; empty starts at the newest change.
+  string page_token = 4;
+}
+
+// One stable newest-to-oldest repository change page.
+message ListChangesResponse {
+  // Bounded change summaries.
+  repeated ChangeSummary changes = 1;
+  // Opaque next-page token; empty when this is the final page.
+  string next_page_token = 2;
+}
+
+// Explicit PR lifecycle mutation. Only OPEN and CLOSED are accepted.
+message SetChangeStateRequest {
+  // Caller-generated retry identity. A replay does not reapply a transition.
+  string idempotency_key = 1;
+  // Canonical repository owner.
+  string owner = 2;
+  // Canonical repository name.
+  string repository = 3;
+  // Positive repository-local change number.
+  uint64 change_number = 4;
+  // Requested OPEN or CLOSED state. LANDED is set only by MergeChange.
+  ChangeState state = 5;
+}
+
+// Durable command receipt, which may differ from the current state after later actions.
+message SetChangeStateResponse {
+  // Positive repository-local change number.
+  uint64 change_number = 1;
+  // State recorded by this command. Read GetChange for current state and revision.
+  ChangeState state = 2;
+}

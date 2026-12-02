@@ -58,6 +58,6 @@ test("distinguishes a missing repository from an unavailable one", async () => {
 });
 
 test("asks an unprovisioned identity to claim a handle on a deep link", async () => {
-  renderLayout(async () => { throw new ConnectError("Hydra identity is not provisioned", Code.Unauthenticated); });
+  renderLayout(async () => { throw new ConnectError("Sign in to Forge and claim a handle before continuing", Code.FailedPrecondition); });
   expect(await screen.findByLabelText("Handle")).toBeVisible();
 });

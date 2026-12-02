@@ -8,3 +8,6 @@ pub mod v1 {
 
 /// Encoded schema for reflection and contract verification.
 pub const FILE_DESCRIPTOR_SET: &[u8] = include_bytes!("generated/forge.binpb");
+
+/// Failed-precondition message for a verified user without a Forge actor.
+pub const HANDLE_REQUIRED: &str = "Sign in to Forge and claim a handle before continuing";

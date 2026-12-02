@@ -102,7 +102,7 @@ test("offers retry after a temporary failure", async () => {
 test("asks a new identity to claim a handle, then shows its repositories", async () => {
   const source = vi
     .fn<RepositoryPageSource>()
-    .mockRejectedValueOnce(new ConnectError("Hydra identity is not provisioned", Code.Unauthenticated))
+    .mockRejectedValueOnce(new ConnectError("Sign in to Forge and claim a handle before continuing", Code.FailedPrecondition))
     .mockResolvedValueOnce({ repositories: [repository("newbie", "first")], nextPageToken: "" });
   const claim = vi.fn().mockResolvedValue({ actorId: "actor", handle: "newbie" });
   renderDashboard(source, claim);
@@ -117,7 +117,7 @@ test("asks a new identity to claim a handle, then shows its repositories", async
 test("shows why a handle claim was rejected", async () => {
   const source = vi
     .fn<RepositoryPageSource>()
-    .mockRejectedValue(new ConnectError("Hydra identity is not provisioned", Code.Unauthenticated));
+    .mockRejectedValue(new ConnectError("Sign in to Forge and claim a handle before continuing", Code.FailedPrecondition));
   const claim = vi.fn().mockRejectedValue(new ConnectError("handle is already taken", Code.AlreadyExists));
   renderDashboard(source, claim);
 

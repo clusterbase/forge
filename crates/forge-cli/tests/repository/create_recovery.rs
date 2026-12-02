@@ -282,3 +282,63 @@ pub(super) async fn rejects_invalid_or_occupied_remote(
     );
     Ok(())
 }
+
+pub(super) async fn service_unavailable(
+    recorded: &Arc<tokio::sync::Mutex<Option<RecordedRequest>>>,
+    unavailable: &AtomicBool,
+    address: std::net::SocketAddr,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    recorded.lock().await.take();
+    unavailable.store(true, Ordering::Relaxed);
+    let workspace = tempfile::tempdir()?;
+    let source = workspace.path().join("source");
+    initialize_source(&source, "main")?;
+    let output = tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_forge"))
+            .current_dir(source)
+            .env("FORGE_TOKEN", "cli-test-token")
+            .args([
+                "repo",
+                "create",
+                "project",
+                "--server",
+                &format!("http://{address}"),
+                "--idempotency-key",
+                IDEMPOTENCY_KEY,
+            ])
+            .output()
+    })
+    .await??;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains(&format!("retry with --idempotency-key {IDEMPOTENCY_KEY}")));
+    assert!(!stderr.contains("cli-test-token"));
+    Ok(())
+}
+
+pub(super) fn handle_required(
+    address: std::net::SocketAddr,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let workspace = tempfile::tempdir()?;
+    let source = workspace.path().join("source");
+    initialize_source(&source, "main")?;
+    let output = Command::new(env!("CARGO_BIN_EXE_forge"))
+        .current_dir(&source)
+        .env("FORGE_TOKEN", "cli-test-token")
+        .args([
+            "repo",
+            "create",
+            "needs-handle",
+            "--server",
+            &format!("http://{address}"),
+            "--idempotency-key",
+            IDEMPOTENCY_KEY,
+        ])
+        .output()?;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains(&format!("Open http://{address}/ with your Cluster account")));
+    assert!(stderr.contains(&format!("--idempotency-key {IDEMPOTENCY_KEY}")));
+    assert!(!stderr.contains("cli-test-token"));
+    Ok(())
+}

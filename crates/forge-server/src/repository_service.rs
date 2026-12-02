@@ -18,7 +18,7 @@ use forge_postgres::{
     RepositoryListCursor, RepositoryListingError, RepositoryRefError, SetProtectedRefCommand,
     SetProtectedRefError, authorize_actor_repository, find_accessible_repository,
     find_publication_receipt, find_repository_by_owner_name, issue_scoped_git_credential,
-    list_accessible_published_branches, list_accessible_repositories, set_protected_ref,
+    list_accessible_published_branches, list_member_repositories, set_protected_ref,
 };
 use forge_protocol::v1::{
     Branch, CheckRepositoryRequest, CheckRepositoryResponse, CreateRepositoryRequest,
@@ -39,6 +39,8 @@ use tokio_postgres::Client;
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 
+#[path = "named_repository_access.rs"]
+mod named_repository_access;
 #[path = "repository_creation.rs"]
 mod repository_creation;
 #[path = "repository_event_checkpoint.rs"]
@@ -99,68 +101,6 @@ pub(super) struct RepositoryApi<S> {
     integrity_slots: Arc<Semaphore>,
 }
 
-struct NamedAccess {
-    repository_id: Uuid,
-    individual: Uuid,
-    grant: Uuid,
-    owner: ActorHandle,
-    name: RepositoryName,
-    expiry: u64,
-}
-
-impl<S: Send + Sync> RepositoryApi<S> {
-    async fn authorize_named<T: Sync>(
-        &self,
-        request: &Request<T>,
-        owner: &str,
-        name: &str,
-    ) -> Result<NamedAccess, Status> {
-        let (subject, scope, expiry) = self.authenticator.repository_identity(request).await?;
-        let owner = ActorHandle::new(owner.to_owned())
-            .map_err(|e| Status::invalid_argument(e.to_string()))?;
-        let name = RepositoryName::new(name.to_owned())
-            .map_err(|e| Status::invalid_argument(e.to_string()))?;
-        let repository = find_repository_by_owner_name(&self.auth_database, &owner, &name)
-            .await
-            .map_err(|_| Status::internal("repository lookup failed"))?
-            .ok_or_else(crate::organization_access::hidden)?;
-        let org = forge_postgres::repository_organization(&self.auth_database, repository)
-            .await
-            .map_err(|_| Status::internal("repository ownership lookup failed"))?;
-        let (actor, grant) = if let Some((org, namespace)) = org {
-            self.authenticator
-                .membership
-                .as_ref()
-                .ok_or_else(crate::organization_access::unavailable)?
-                .check(&subject, org, scope)
-                .await?;
-            let mut db = self.command_database.lock().await;
-            (
-                forge_postgres::ensure_publish_actor(&mut db, &subject)
-                    .await
-                    .map_err(|_| Status::internal("Forge account provisioning failed"))?,
-                Some(namespace),
-            )
-        } else {
-            (
-                forge_postgres::find_hydra_actor(&self.auth_database, &subject)
-                    .await
-                    .map_err(|_| Status::internal("actor lookup failed"))?
-                    .ok_or_else(crate::organization_access::hidden)?,
-                None,
-            )
-        };
-        Ok(NamedAccess {
-            repository_id: repository,
-            individual: actor,
-            grant: grant.unwrap_or(actor),
-            owner,
-            name,
-            expiry,
-        })
-    }
-}
-
 #[tonic::async_trait]
 impl<S> RepositoryService for RepositoryApi<S>
 where
@@ -174,21 +114,29 @@ where
     ) -> Result<Response<ListRepositoriesResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
-                .authenticator
-                .authenticate(&request, &self.auth_database)
-                .await?;
+            let (subject, scope, _) = self.authenticator.repository_identity(&request).await?;
+            let actor = forge_postgres::find_hydra_actor(&self.auth_database, &subject)
+                .await
+                .map_err(|_| Status::internal("identity lookup failed"))?;
+            let organizations = match &self.authenticator.membership {
+                Some(directory) => directory.organizations(&subject, scope).await?,
+                None => Vec::new(),
+            };
             let query = request.into_inner();
             let page_size = repository_page_size(query.page_size)?;
             let cursor = decode_repository_cursor(&query.page_token)?;
-            let page = list_accessible_repositories(
+            let page = list_member_repositories(
                 &self.auth_database,
-                actor_id,
+                actor,
+                &organizations,
                 cursor.as_ref(),
                 page_size,
             )
             .await
             .map_err(|error| map_listing_error(&error))?;
+            if actor.is_none() && page.repositories().is_empty() {
+                return Err(Status::failed_precondition(forge_protocol::HANDLE_REQUIRED));
+            }
             let next_page_token = page
                 .next_cursor()
                 .map(encode_repository_cursor)

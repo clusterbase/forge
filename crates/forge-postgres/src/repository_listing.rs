@@ -180,6 +180,20 @@ pub async fn list_accessible_repositories(
     after: Option<&RepositoryListCursor>,
     page_size: NonZeroU32,
 ) -> Result<AccessibleRepositoryPage, RepositoryListingError> {
+    list_member_repositories(client, Some(actor_id), &[], after, page_size).await
+}
+
+/// Lists personal grants and the namespaces authorized by a current membership check.
+///
+/// # Errors
+/// Returns a storage error or invalid persisted repository metadata.
+pub async fn list_member_repositories(
+    client: &Client,
+    actor_id: Option<Uuid>,
+    organizations: &[Uuid],
+    after: Option<&RepositoryListCursor>,
+    page_size: NonZeroU32,
+) -> Result<AccessibleRepositoryPage, RepositoryListingError> {
     let after_owner = after.map(|cursor| cursor.owner.as_str());
     let after_name = after.map(|cursor| cursor.name.as_str());
     let after_repository_id = after.map(|cursor| cursor.repository_id);
@@ -195,7 +209,7 @@ pub async fn list_accessible_repositories(
              LEFT JOIN repository_refs AS default_ref \
                ON default_ref.repository_id = repository.id \
               AND default_ref.name = repository.default_ref_name \
-             WHERE permission.actor_id = $1 \
+             WHERE (permission.actor_id = $1 OR permission.actor_id IN (SELECT owner_actor_id FROM organization_namespaces WHERE organization_id=ANY($6))) \
                AND (\
                     $2::TEXT IS NULL \
                     OR (owner.handle, repository.name, repository.id) \
@@ -209,6 +223,7 @@ pub async fn list_accessible_repositories(
                 &after_name,
                 &after_repository_id,
                 &query_limit,
+                &organizations,
             ],
         )
         .await?;

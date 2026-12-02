@@ -117,6 +117,7 @@ pub use repository_import::{
 pub use repository_listing::{
     AccessibleRepository, AccessibleRepositoryPage, RepositoryDefaultHead, RepositoryListCursor,
     RepositoryListingError, find_accessible_repository, list_accessible_repositories,
+    list_member_repositories,
 };
 pub use repository_refs::{
     PublishedBranch, PublishedBranchPage, PublishedRef, PublishedRefSnapshot, RepositoryRefError,

@@ -26,6 +26,40 @@ impl Membership {
         })
     }
 
+    pub(super) async fn organizations(
+        &self,
+        subject: &str,
+        scope: Option<Uuid>,
+    ) -> Result<Vec<Uuid>, Status> {
+        if let Some(org) = scope {
+            self.check(subject, org, scope).await?;
+            return Ok(vec![org]);
+        }
+        let mut response = self
+            .client
+            .post(self.endpoint.clone())
+            .bearer_auth(&self.token)
+            .json(&serde_json::json!({"subject":subject}))
+            .send()
+            .await
+            .map_err(|_| unavailable())?;
+        if response.status() != reqwest::StatusCode::OK {
+            return Err(unavailable());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
+            if bytes.len().saturating_add(chunk.len()) > 1_048_576 {
+                return Err(unavailable());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice::<Vec<String>>(&bytes)
+            .map_err(|_| unavailable())?
+            .into_iter()
+            .map(|raw| Uuid::parse_str(&raw).map_err(|_| unavailable()))
+            .collect()
+    }
+
     pub(super) async fn check(
         &self,
         subject: &str,
@@ -121,6 +155,45 @@ mod tests {
         }
     }
 
+    fn directory_reply(
+        request: &serde_json::Value,
+        org: Uuid,
+        member: bool,
+        authenticated: bool,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse as _;
+        if !authenticated {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        if request.get("organization_id").is_none() {
+            let ids: Vec<_> = member.then(|| org.to_string()).into_iter().collect();
+            return serde_json::json!(ids).to_string().into_response();
+        }
+        membership_status(member && request["organization_id"] == org.to_string()).into_response()
+    }
+
+    async fn can_discover(
+        db: &tokio_postgres::Client,
+        directory: &Membership,
+        subject: &str,
+        repo: Uuid,
+    ) -> TestResult<bool> {
+        let organizations = directory.organizations(subject, None).await?;
+        let actor = forge_postgres::find_hydra_actor(db, subject).await?;
+        let page = forge_postgres::list_member_repositories(
+            db,
+            actor,
+            &organizations,
+            None,
+            std::num::NonZeroU32::MIN,
+        )
+        .await?;
+        Ok(page
+            .repositories()
+            .iter()
+            .any(|r| r.repository_id() == repo))
+    }
+
     async fn directory(
         org: Uuid,
         membership: Arc<AtomicBool>,
@@ -131,13 +204,13 @@ mod tests {
                 move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
                     let request: serde_json::Value =
                         serde_json::from_slice(&body).unwrap_or_default();
-                    let permitted = (request["subject"] == "publisher"
-                        || (membership.load(Ordering::SeqCst) && request["subject"] == "editor"))
-                        && request["organization_id"] == org.to_string()
-                        && headers
-                            .get("authorization")
-                            .is_some_and(|h| h == "Bearer test-key");
-                    async move { membership_status(permitted) }
+                    let member = request["subject"] == "publisher"
+                        || (membership.load(Ordering::SeqCst) && request["subject"] == "editor");
+                    let authenticated = headers
+                        .get("authorization")
+                        .is_some_and(|h| h == "Bearer test-key");
+                    let reply = directory_reply(&request, org, member, authenticated);
+                    async move { reply }
                 },
             ),
         );
@@ -200,6 +273,8 @@ mod tests {
                 .await
                 .is_err()
         );
+        assert!(can_discover(db, &check, "publisher", id).await?);
+        assert!(can_discover(db, &check, "editor", id).await?);
         for permission in [RepositoryPermission::Read, RepositoryPermission::Write] {
             assert_eq!(
                 git_actor(db, Some(&check), id, digest, permission)
@@ -209,6 +284,8 @@ mod tests {
             );
         }
         active.store(false, Ordering::SeqCst);
+        assert!(!can_discover(db, &check, "editor", id).await?);
+        assert!(can_discover(db, &check, "publisher", id).await?);
         for permission in [RepositoryPermission::Read, RepositoryPermission::Write] {
             assert_eq!(
                 git_actor(db, Some(&check), id, digest, permission)

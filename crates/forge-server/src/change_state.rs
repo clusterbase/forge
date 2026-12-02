@@ -1,5 +1,5 @@
 use crate::ControlAuthenticator;
-use forge_core::{ActorHandle, ChangeState as CoreChangeState, RepositoryName};
+use forge_core::ChangeState as CoreChangeState;
 use forge_postgres::{SetChangeStateCommand, SetChangeStateError, set_change_state};
 use forge_protocol::v1::{ChangeState, SetChangeStateRequest, SetChangeStateResponse};
 use std::{num::NonZeroU64, sync::Arc};
@@ -14,16 +14,20 @@ pub(super) async fn set(
     command_database: &Arc<Mutex<Client>>,
     request: Request<SetChangeStateRequest>,
 ) -> Result<Response<SetChangeStateResponse>, Status> {
-    let actor_id = authenticator.authenticate(&request, auth_database).await?;
+    let access = authenticator
+        .authorize_named(
+            auth_database,
+            command_database,
+            &request,
+            &request.get_ref().owner,
+            &request.get_ref().repository,
+        )
+        .await?;
     let command = request.into_inner();
     let key = command
         .idempotency_key
         .parse::<Uuid>()
         .map_err(|_| Status::invalid_argument("idempotency_key must be a UUID"))?;
-    let owner = ActorHandle::new(command.owner)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
-    let repository = RepositoryName::new(command.repository)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
     let change_number = NonZeroU64::new(command.change_number)
         .ok_or_else(|| Status::invalid_argument("change number must be positive"))?;
     let state = match ChangeState::try_from(command.state) {
@@ -37,10 +41,11 @@ pub(super) async fn set(
     let result = set_change_state(
         &mut database,
         &SetChangeStateCommand {
-            actor_id,
+            actor_id: access.individual,
+            grant_actor_id: access.grant,
             idempotency_key: key,
-            owner: &owner,
-            repository: &repository,
+            owner: &access.owner,
+            repository: &access.name,
             change_number,
             state,
         },

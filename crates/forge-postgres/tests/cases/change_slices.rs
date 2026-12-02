@@ -114,6 +114,7 @@ async fn slice_dependency_contract() -> TestResult {
     set_change_dependencies(
         database.client_mut()?,
         &SetChangeDependenciesCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,
@@ -276,6 +277,7 @@ async fn slice_set_contract() -> TestResult {
         ChangeSlice::new(positive(required.number())?, ChangeSliceKind::Required),
     ];
     let command = SetChangeSlicesCommand {
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: key,
         owner: &owner,
@@ -509,6 +511,7 @@ async fn create(
     Ok(create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner,
@@ -536,6 +539,7 @@ async fn prove_slice_relationship_failures(
     let nested_result = set_change_slices(
         database.client_mut()?,
         &SetChangeSlicesCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner,
@@ -557,6 +561,7 @@ async fn prove_slice_relationship_failures(
     let assigned_result = set_change_slices(
         database.client_mut()?,
         &SetChangeSlicesCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner,
@@ -687,6 +692,7 @@ async fn review_slice(
     create_change_review(
         database.client_mut()?,
         &CreateChangeReviewCommand {
+            grant_actor_id: target.reviewer_id,
             actor_id: target.reviewer_id,
             idempotency_key: Uuid::new_v4(),
             owner: target.owner,
@@ -708,6 +714,7 @@ fn landing<'a>(
 ) -> TestResult<LandChangeCommand<'a>> {
     Ok(LandChangeCommand {
         prepared_merge: None,
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner,

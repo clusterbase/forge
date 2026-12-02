@@ -208,6 +208,7 @@ async fn protected_ref_landing_contract() -> TestResult {
     let change = create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,
@@ -300,6 +301,7 @@ fn landing<'a>(
 ) -> TestResult<LandChangeCommand<'a>> {
     Ok(LandChangeCommand {
         prepared_merge: None,
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner,
@@ -338,6 +340,7 @@ async fn review_change(
     create_change_review(
         database.client_mut()?,
         &CreateChangeReviewCommand {
+            grant_actor_id: reviewer_id,
             actor_id: reviewer_id,
             idempotency_key: Uuid::new_v4(),
             owner: target.owner,

@@ -26,6 +26,8 @@ pub struct LandChangeCommand<'a> {
     pub prepared_merge: Option<&'a ChangeMergePublication>,
     /// Authenticated actor landing the change.
     pub actor_id: Uuid,
+    /// Actor holding the repository grant validated for this request.
+    pub grant_actor_id: Uuid,
     /// Caller-generated identity retained across transport retries.
     pub idempotency_key: Uuid,
     /// Canonical repository owner.
@@ -186,7 +188,7 @@ pub async fn find_change_landing(
              WHERE owner.handle = $2 AND repository.name = $3 \
                AND permission.permission = 'write'",
             &[
-                &command.actor_id,
+                &command.grant_actor_id,
                 &command.owner.as_str(),
                 &command.repository.as_str(),
             ],
@@ -270,7 +272,7 @@ async fn execute_land_change(
     let transaction = client.transaction().await?;
     let (repository_id, default_ref_name) = writable_repository(
         &transaction,
-        command.actor_id,
+        command.grant_actor_id,
         command.owner,
         command.repository,
     )

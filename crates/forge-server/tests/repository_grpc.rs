@@ -101,24 +101,25 @@ async fn repository_creation_contract() -> Result<(), Box<dyn Error + Send + Syn
         ),
     ));
 
+    let db = database.client()?;
     let mut client = RepositoryServiceClient::connect(format!("http://{address}")).await?;
     let (created, another) = create_repository_fixtures(&mut client, &token).await?;
     let repository_id = created.repository_id.parse::<Uuid>()?;
     assert_repository_discovery(&mut client, &token, &another, &created).await?;
-    issue_and_assert_credential(&mut client, database.client()?, repository_id, &token).await?;
+    issue_and_assert_credential(&mut client, db, repository_id, &token).await?;
     let integrity = client
         .check_repository(integrity_request(&token, repository_id)?)
         .await?
         .into_inner();
     repository_assertions::integrity_is_empty(&integrity, repository_id);
-    seed_receipt(database.client()?, repository_id).await?;
-    seed_read_only_access(database.client()?, repository_id).await?;
+    seed_receipt(db, repository_id).await?;
+    seed_read_only_access(db, repository_id).await?;
     let (unauthorized_token, read_only_token) =
         repository_assertions::prove_audit_history(&mut client, &jwks.uri(), &token, repository_id)
             .await?;
     repository_event_checkpoint::prove(
         &mut client,
-        database.client()?,
+        db,
         repository_id,
         address,
         &jwks.uri(),
@@ -130,18 +131,13 @@ async fn repository_creation_contract() -> Result<(), Box<dyn Error + Send + Syn
         .await?
         .into_inner();
     assert_receipt(&receipt, repository_id);
-    assert_write_permission(database.client()?, repository_id).await?;
+    assert_write_permission(db, repository_id).await?;
 
-    repository_rejections::prove(&mut client, &jwks.uri(), &token, repository_id).await?;
-    assert!(
-        forge_postgres::find_hydra_actor(database.client()?, "invalid-default-new-user")
-            .await?
-            .is_none()
-    );
+    repository_rejections::prove(db, &mut client, &jwks.uri(), &token, repository_id).await?;
     prove_grpc_web(address, &token, &created, repository_id).await?;
-    prove_corrupt_receipt(database.client()?, &mut client, &token, repository_id).await?;
+    prove_corrupt_receipt(db, &mut client, &token, repository_id).await?;
     repository_branches::prove(repository_branches::Contract {
-        database: database.client()?,
+        database: db,
         client: &mut client,
         address,
         token: &token,

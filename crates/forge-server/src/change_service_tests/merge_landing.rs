@@ -49,6 +49,7 @@ async fn contract(scenario: &str) -> TestResult {
     let change = create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,
@@ -62,6 +63,7 @@ async fn contract(scenario: &str) -> TestResult {
     .await?;
     let mut command = LandChangeCommand {
         prepared_merge: None,
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner: &owner,

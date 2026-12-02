@@ -82,6 +82,8 @@ pub struct ChangeRecord {
 pub struct CreateChangeCommand<'a> {
     /// Authenticated actor creating the change.
     pub actor_id: Uuid,
+    /// Actor holding the repository grant validated for this request.
+    pub grant_actor_id: Uuid,
     /// Caller-generated identity retained across transport retries.
     pub idempotency_key: Uuid,
     /// Canonical repository owner.
@@ -319,6 +321,7 @@ async fn execute_create_change(
     let transaction = client.transaction().await?;
     let (repository_id, default_ref_name, author) = writable_repository(
         &transaction,
+        command.grant_actor_id,
         command.actor_id,
         command.owner,
         command.repository,
@@ -488,6 +491,7 @@ fn validate_branch_pair(
 
 async fn writable_repository(
     transaction: &Transaction<'_>,
+    grant_actor_id: Uuid,
     actor_id: Uuid,
     owner: &ActorHandle,
     repository: &RepositoryName,
@@ -499,11 +503,16 @@ async fn writable_repository(
              JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              JOIN repository_permissions AS permission \
                ON permission.repository_id = repository.id AND permission.actor_id = $1 \
-             JOIN actors AS actor ON actor.id = $1 \
+             JOIN actors AS actor ON actor.id = $4 \
              WHERE owner.handle = $2 AND repository.name = $3 \
                AND permission.permission = 'write'
              FOR UPDATE OF repository",
-            &[&actor_id, &owner.as_str(), &repository.as_str()],
+            &[
+                &grant_actor_id,
+                &owner.as_str(),
+                &repository.as_str(),
+                &actor_id,
+            ],
         )
         .await?
         .ok_or(CreateChangeError::PermissionDenied)?;

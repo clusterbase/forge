@@ -35,6 +35,7 @@ async fn dependency_order_contract() -> TestResult {
     let result = set_change_dependencies(
         database.client_mut()?,
         &SetChangeDependenciesCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key,
             owner: &owner,
@@ -49,6 +50,7 @@ async fn dependency_order_contract() -> TestResult {
     let replayed = set_change_dependencies(
         database.client_mut()?,
         &SetChangeDependenciesCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key,
             owner: &owner,
@@ -64,6 +66,7 @@ async fn dependency_order_contract() -> TestResult {
         set_change_dependencies(
             database.client_mut()?,
             &SetChangeDependenciesCommand {
+                grant_actor_id: ACTOR_ID,
                 actor_id: ACTOR_ID,
                 idempotency_key,
                 owner: &owner,
@@ -212,6 +215,7 @@ async fn dependency_authorization_contract() -> TestResult {
     let dependencies = [positive(1)?];
     let mut command = command(&owner, &repository, 2, &dependencies)?;
     command.actor_id = READER_ID;
+    command.grant_actor_id = READER_ID;
     assert!(matches!(
         set_change_dependencies(database.client_mut()?, &command).await,
         Err(SetChangeDependenciesError::PermissionDenied)
@@ -256,6 +260,7 @@ fn command<'a>(
     dependency_numbers: &'a [NonZeroU64],
 ) -> TestResult<SetChangeDependenciesCommand<'a>> {
     Ok(SetChangeDependenciesCommand {
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner,

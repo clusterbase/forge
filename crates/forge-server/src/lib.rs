@@ -55,6 +55,7 @@ mod git_push_body;
 mod git_push_tests;
 mod http_routes;
 mod issue_service;
+mod named_repository_access;
 mod object_reader;
 mod organization_access;
 mod page_token;

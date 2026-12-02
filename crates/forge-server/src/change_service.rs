@@ -124,7 +124,12 @@ where
         let _admission = admit(&self.request_slots)?;
         tokio::time::timeout(
             MAX_OPERATION_DURATION,
-            crate::change_reviews::list(&self.authenticator, &self.auth_database, request),
+            crate::change_reviews::list(
+                &self.authenticator,
+                &self.auth_database,
+                &self.command_database,
+                request,
+            ),
         )
         .await
         .map_err(|_| Status::deadline_exceeded("change review listing timed out"))?
@@ -136,19 +141,21 @@ where
     ) -> Result<Response<CreateChangeResponse>, Status> {
         let _admission = admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
+            let access = self
                 .authenticator
-                .authenticate(&request, &self.auth_database)
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().repository,
+                )
                 .await?;
             let command = request.into_inner();
             let key = command
                 .idempotency_key
                 .parse::<Uuid>()
                 .map_err(|_| Status::invalid_argument("idempotency_key must be a UUID"))?;
-            let owner = ActorHandle::new(command.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let repository = RepositoryName::new(command.repository)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
             let content = CollaborationContent::change(command.title, command.body)
                 .map_err(|error| Status::invalid_argument(error.to_string()))?;
             let base_ref_name = optional_ref(command.base_ref_name)?;
@@ -163,10 +170,11 @@ where
             let change = create_change(
                 &mut database,
                 &CreateChangeCommand {
-                    actor_id,
+                    actor_id: access.individual,
+                    grant_actor_id: access.grant,
                     idempotency_key: key,
-                    owner: &owner,
-                    repository: &repository,
+                    owner: &access.owner,
+                    repository: &access.name,
                     content: &content,
                     base_ref_name: base_ref_name.as_ref(),
                     head_ref_name: &head_ref_name,
@@ -192,20 +200,28 @@ where
     ) -> Result<Response<GetChangeResponse>, Status> {
         let _admission = admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
+            let access = self
                 .authenticator
-                .authenticate(&request, &self.auth_database)
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().repository,
+                )
                 .await?;
             let query = request.into_inner();
-            let owner = ActorHandle::new(query.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let repository = RepositoryName::new(query.repository)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
             let number = NonZeroU64::new(query.number)
                 .ok_or_else(|| Status::invalid_argument("change number must be positive"))?;
-            let change = find_change(&self.auth_database, actor_id, &owner, &repository, number)
-                .await
-                .map_err(|error| map_find_error(&error))?;
+            let change = find_change(
+                &self.auth_database,
+                access.grant,
+                &access.owner,
+                &access.name,
+                number,
+            )
+            .await
+            .map_err(|error| map_find_error(&error))?;
             Ok::<_, Status>(GetChangeResponse {
                 change: Some(change_message(&change)),
             })
@@ -233,19 +249,21 @@ where
     ) -> Result<Response<SetChangeDependenciesResponse>, Status> {
         let _admission = admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
+            let access = self
                 .authenticator
-                .authenticate(&request, &self.auth_database)
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().repository,
+                )
                 .await?;
             let request = request.into_inner();
             let key = request
                 .idempotency_key
                 .parse::<Uuid>()
                 .map_err(|_| Status::invalid_argument("idempotency_key must be a UUID"))?;
-            let owner = ActorHandle::new(request.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let repository = RepositoryName::new(request.repository)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
             let number = NonZeroU64::new(request.number)
                 .ok_or_else(|| Status::invalid_argument("change number must be positive"))?;
             let dependency_numbers = request
@@ -261,10 +279,11 @@ where
             let result = set_change_dependencies(
                 &mut database,
                 &SetChangeDependenciesCommand {
-                    actor_id,
+                    actor_id: access.individual,
+                    grant_actor_id: access.grant,
                     idempotency_key: key,
-                    owner: &owner,
-                    repository: &repository,
+                    owner: &access.owner,
+                    repository: &access.name,
                     number,
                     dependency_numbers: &dependency_numbers,
                 },
@@ -311,22 +330,24 @@ where
     ) -> Result<Response<ListChangesResponse>, Status> {
         let _admission = admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
+            let access = self
                 .authenticator
-                .authenticate(&request, &self.auth_database)
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().repository,
+                )
                 .await?;
             let query = request.into_inner();
-            let owner = ActorHandle::new(query.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let repository = RepositoryName::new(query.repository)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
             let page_size = change_list_page_size(query.page_size)?;
             let before = change_list_page_token(&query.page_token)?;
             let page = list_change_records(
                 &self.auth_database,
-                actor_id,
-                &owner,
-                &repository,
+                access.grant,
+                &access.owner,
+                &access.name,
                 page_size,
                 before,
             )
@@ -353,31 +374,48 @@ async fn merge<S>(
 where
     S: ImmutableStore + Send + Sync + 'static,
 {
-    let actor_id = api
+    let access = api
         .authenticator
-        .authenticate(&request, &api.auth_database)
+        .authorize_named(
+            &api.auth_database,
+            &api.command_database,
+            &request,
+            &request.get_ref().owner,
+            &request.get_ref().repository,
+        )
         .await?;
     let command = request.into_inner();
     let key = command
         .idempotency_key
         .parse::<Uuid>()
         .map_err(|_| Status::invalid_argument("idempotency_key must be a UUID"))?;
-    let owner = ActorHandle::new(command.owner)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
-    let repository = RepositoryName::new(command.repository)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    let owner = access.owner;
+    let repository = access.name;
     let number = NonZeroU64::new(command.number)
         .ok_or_else(|| Status::invalid_argument("change number must be positive"))?;
     let expected_revision_number = NonZeroU64::new(command.expected_revision_number)
         .ok_or_else(|| Status::invalid_argument("expected revision number must be positive"))?;
-    let change = find_change(&api.auth_database, actor_id, &owner, &repository, number)
-        .await
-        .map_err(|error| map_find_error(&error))?;
-    let slice_proofs =
-        load_slice_proofs(&api.auth_database, actor_id, &owner, &repository, &change).await?;
+    let change = find_change(
+        &api.auth_database,
+        access.grant,
+        &owner,
+        &repository,
+        number,
+    )
+    .await
+    .map_err(|error| map_find_error(&error))?;
+    let slice_proofs = load_slice_proofs(
+        &api.auth_database,
+        access.grant,
+        &owner,
+        &repository,
+        &change,
+    )
+    .await?;
     let mut landing_command = LandChangeCommand {
         prepared_merge: None,
-        actor_id,
+        actor_id: access.individual,
+        grant_actor_id: access.grant,
         idempotency_key: key,
         owner: &owner,
         repository: &repository,
@@ -385,24 +423,8 @@ where
         expected_revision_number,
         slices: &slice_proofs,
     };
-    let replay = match find_change_landing(&api.auth_database, &landing_command).await {
-        Ok(replay) => replay,
-        Err(error) => {
-            if let Some(reason) = change_landing_rejection_reason(&error) {
-                audit_landing_rejection(&api.auth_database, &landing_command, reason).await?;
-            }
-            return Err(map_land_error(&error));
-        }
-    };
-    if let Some(landing) = replay {
-        record_accepted_change_landing(
-            api.auth_database.as_ref(),
-            landing.repository_id(),
-            &landing_command,
-        )
-        .await
-        .map_err(|_| Status::internal("change merge audit failed"))?;
-        return Ok(landing_response(landing));
+    if let Some(response) = replay_merge(&api.auth_database, &landing_command).await? {
+        return Ok(response);
     }
     let prepared = landing_preflight::prepare(
         &api.auth_database,
@@ -419,6 +441,28 @@ where
         .map_err(|error| map_land_error(&error))?;
     drop(database);
     Ok(landing_response(landing))
+}
+
+async fn replay_merge(
+    database: &Client,
+    command: &LandChangeCommand<'_>,
+) -> Result<Option<MergeChangeResponse>, Status> {
+    let replay = match find_change_landing(database, command).await {
+        Ok(replay) => replay,
+        Err(error) => {
+            if let Some(reason) = change_landing_rejection_reason(&error) {
+                audit_landing_rejection(database, command, reason).await?;
+            }
+            return Err(map_land_error(&error));
+        }
+    };
+    if let Some(landing) = replay {
+        record_accepted_change_landing(database, landing.repository_id(), command)
+            .await
+            .map_err(|_| Status::internal("change merge audit failed"))?;
+        return Ok(Some(landing_response(landing)));
+    }
+    Ok(None)
 }
 
 async fn load_slice_proofs(

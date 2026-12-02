@@ -17,8 +17,8 @@ use forge_postgres::{
     AccessibleRepository, CreateRepositoryError, ObjectLookupError, PublicationReceiptError,
     RepositoryListCursor, RepositoryListingError, RepositoryRefError, SetProtectedRefCommand,
     SetProtectedRefError, authorize_actor_repository, find_accessible_repository,
-    find_publication_receipt, find_repository_by_owner_name, issue_scoped_git_credential,
-    list_accessible_published_branches, list_member_repositories, set_protected_ref,
+    find_publication_receipt, issue_scoped_git_credential, list_accessible_published_branches,
+    list_member_repositories, set_protected_ref,
 };
 use forge_protocol::v1::{
     Branch, CheckRepositoryRequest, CheckRepositoryResponse, CreateRepositoryRequest,
@@ -39,8 +39,6 @@ use tokio_postgres::Client;
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 
-#[path = "named_repository_access.rs"]
-mod named_repository_access;
 #[path = "repository_creation.rs"]
 mod repository_creation;
 #[path = "repository_event_checkpoint.rs"]
@@ -159,7 +157,14 @@ where
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
             let access = self
-                .authorize_named(&request, &request.get_ref().owner, &request.get_ref().name)
+                .authenticator
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().name,
+                )
                 .await?;
             let repository = find_accessible_repository(
                 &self.auth_database,
@@ -187,7 +192,14 @@ where
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
             let access = self
-                .authorize_named(&request, &request.get_ref().owner, &request.get_ref().name)
+                .authenticator
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().name,
+                )
                 .await?;
             let query = request.into_inner();
             let page_size = repository_page_size(query.page_size)?;
@@ -342,7 +354,14 @@ where
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
             let access = self
-                .authorize_named(&request, &request.get_ref().owner, &request.get_ref().name)
+                .authenticator
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().name,
+                )
                 .await?;
             let expiry = i64::try_from(access.expiry)
                 .map_err(|_| Status::unauthenticated("invalid credential deadline"))?;

@@ -54,6 +54,7 @@ async fn lifecycle_contract() -> TestResult {
     create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,
@@ -66,6 +67,7 @@ async fn lifecycle_contract() -> TestResult {
     )
     .await?;
     let close = SetChangeStateCommand {
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner: &owner,
@@ -142,6 +144,7 @@ async fn prove_close_receipt(
         set_change_state(
             database.client_mut()?,
             &SetChangeStateCommand {
+                grant_actor_id: READER_ID,
                 actor_id: READER_ID,
                 ..*close
             }
@@ -231,6 +234,7 @@ async fn prove_terminal_landing(
         database.client_mut()?,
         &LandChangeCommand {
             prepared_merge: None,
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: command.owner,
@@ -293,6 +297,7 @@ async fn prove_concurrent_retry(
             set_change_state(
                 &mut client,
                 &SetChangeStateCommand {
+                    grant_actor_id: actor_id,
                     actor_id,
                     idempotency_key: key,
                     owner: &owner,
@@ -397,6 +402,7 @@ async fn round_trip_contract() -> TestResult {
     create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,
@@ -409,6 +415,7 @@ async fn round_trip_contract() -> TestResult {
     )
     .await?;
     let close = SetChangeStateCommand {
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner: &owner,
@@ -417,22 +424,18 @@ async fn round_trip_contract() -> TestResult {
         state: ChangeState::Closed,
     };
     set_change_state(database.client_mut()?, &close).await?;
-    publish(
-        &mut database,
-        3,
-        "refs/heads/feature/change",
-        Some(GitObjectId::from_sha1([2; 20])),
-        GitObjectId::from_sha1([3; 20]),
-    )
-    .await?;
-    publish(
-        &mut database,
-        4,
-        "refs/heads/feature/change",
-        Some(GitObjectId::from_sha1([3; 20])),
-        GitObjectId::from_sha1([2; 20]),
-    )
-    .await?;
+    let initial = GitObjectId::from_sha1([2; 20]);
+    let edited = GitObjectId::from_sha1([3; 20]);
+    for (generation, previous, next) in [(3, initial, edited), (4, edited, initial)] {
+        publish(
+            &mut database,
+            generation,
+            "refs/heads/feature/change",
+            Some(previous),
+            next,
+        )
+        .await?;
+    }
     set_change_state(
         database.client_mut()?,
         &SetChangeStateCommand {
@@ -453,6 +456,7 @@ async fn round_trip_contract() -> TestResult {
         database.client_mut()?,
         &forge_postgres::LandChangeCommand {
             prepared_merge: None,
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,

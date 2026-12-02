@@ -13,6 +13,8 @@ use crate::audit_history::{
 pub struct SetChangeSlicesCommand<'a> {
     /// Authenticated actor updating the parent change.
     pub actor_id: Uuid,
+    /// Actor holding the validated repository grant.
+    pub grant_actor_id: Uuid,
     /// Caller-generated identity retained across transport retries.
     pub idempotency_key: Uuid,
     /// Canonical repository owner.
@@ -142,7 +144,7 @@ async fn execute_set_change_slices(
     let transaction = client.transaction().await?;
     let repository_id = crate::repository_access::lock_writable_repository(
         &transaction,
-        command.actor_id,
+        command.grant_actor_id,
         command.owner,
         command.repository,
     )

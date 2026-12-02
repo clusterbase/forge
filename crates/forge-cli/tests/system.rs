@@ -31,7 +31,6 @@ struct Workflow {
     root: tempfile::TempDir,
     binary: String,
     server: String,
-    owner: String,
     token: String,
 }
 
@@ -57,7 +56,6 @@ impl Workflow {
                 .ok_or("FORGE_BIN must be UTF-8")?
                 .to_owned(),
             server,
-            owner: required("FORGE_OWNER")?,
             token: required("FORGE_TOKEN")?,
         })
     }
@@ -144,7 +142,7 @@ fn required(name: &str) -> TestResult<String> {
 }
 
 #[test]
-#[ignore = "requires FORGE_SERVER, FORGE_OWNER, FORGE_TOKEN, FORGE_BIN"]
+#[ignore = "requires FORGE_SERVER, FORGE_TOKEN, FORGE_BIN"]
 fn repository_creation_and_atomic_push() -> TestResult {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -247,13 +245,15 @@ async fn create_repository(workflow: &Workflow, source: &Path) -> TestResult<Str
         .find_map(|line| line.strip_prefix("repository: "))
         .ok_or("creation output is missing the repository UUID")?;
     uuid::Uuid::parse_str(repository)?;
-    let remote = format!("{}/{}/{name}.git", workflow.server, workflow.owner);
-    assert!(
-        created
-            .lines()
-            .any(|line| line == format!("remote: {remote}")),
-        "incorrect printed remote"
-    );
+    let remote = created
+        .lines()
+        .find_map(|line| line.strip_prefix("remote: "))
+        .ok_or("creation output is missing the Git remote")?;
+    let owner = remote
+        .strip_prefix(&format!("{}/", workflow.server))
+        .and_then(|path| path.strip_suffix(&format!("/{name}.git")))
+        .ok_or("repository remote has the wrong origin or repository name")?;
+    forge_core::ActorHandle::new(owner.to_owned())?;
     assert_eq!(
         workflow
             .git(source, &["remote", "get-url", "origin"])
@@ -261,7 +261,7 @@ async fn create_repository(workflow: &Workflow, source: &Path) -> TestResult<Str
         remote
     );
 
-    Ok(remote)
+    Ok(remote.to_owned())
 }
 
 async fn verify_unauthenticated(workflow: &Workflow, remote: &str) -> TestResult {
@@ -402,7 +402,6 @@ fn test_workflow() -> TestResult<Workflow> {
         root,
         binary: "unused-forge".to_owned(),
         server: "https://unused.example.test".to_owned(),
-        owner: "test".to_owned(),
         token: "unused-test-token".to_owned(),
     })
 }

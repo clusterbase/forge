@@ -335,7 +335,7 @@ pub async fn list_change_reviews(
             "WITH readable_change AS ( \
                SELECT change.id, latest.number AS current_revision \
                FROM repositories AS repository \
-               JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+               JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
                JOIN repository_permissions AS permission \
                  ON permission.repository_id = repository.id AND permission.actor_id = $1 \
                JOIN changes AS change \
@@ -417,7 +417,7 @@ async fn review_target(
         .query_opt(
             "SELECT repository.id \
              FROM repositories AS repository \
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              JOIN repository_permissions AS permission \
                ON permission.repository_id = repository.id AND permission.actor_id = $1 \
              WHERE owner.handle = $2 AND repository.name = $3 \

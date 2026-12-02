@@ -177,7 +177,7 @@ pub async fn list_repository_audit_events(
         .query(
             "WITH readable_repository AS (\
                  SELECT repository.id FROM repositories AS repository \
-                 JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+                 JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
                  JOIN repository_permissions AS permission \
                    ON permission.repository_id = repository.id AND permission.actor_id = $1 \
                  WHERE owner.handle = $2 AND repository.name = $3 \
@@ -293,7 +293,7 @@ pub(crate) async fn record_rejected_audit_event(
              (repository_id, actor_id, operation, outcome, target, reason, idempotency_key) \
              SELECT repository.id, $1, $2, 'rejected', $3, $4, $5 \
              FROM repositories AS repository \
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              WHERE owner.handle = $6 AND repository.name = $7",
             &[
                 &event.actor_id,

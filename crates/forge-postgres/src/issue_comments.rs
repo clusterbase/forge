@@ -274,7 +274,7 @@ pub async fn list_issue_comments(
         .query(
             "WITH readable_issue AS (
                  SELECT issue.id FROM repositories AS repository
-                 JOIN actors AS owner ON owner.id = repository.owner_actor_id
+                 JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id
                  JOIN repository_permissions AS permission
                    ON permission.repository_id = repository.id AND permission.actor_id = $1
                  JOIN issues AS issue
@@ -341,7 +341,7 @@ async fn readable_issue(
     transaction
         .query_opt(
             "SELECT repository.id, issue.id FROM repositories AS repository
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id
              JOIN repository_permissions AS permission
                ON permission.repository_id = repository.id AND permission.actor_id = $1
              JOIN issues AS issue

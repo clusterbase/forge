@@ -127,7 +127,7 @@ pub async fn list_changes(
         .query(
             "WITH readable_repository AS (\
                  SELECT repository.id FROM repositories AS repository \
-                 JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+                 JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
                  JOIN repository_permissions AS permission \
                    ON permission.repository_id = repository.id AND permission.actor_id = $1 \
                  WHERE owner.handle = $2 AND repository.name = $3 \

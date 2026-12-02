@@ -163,6 +163,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "landing_commit",
         sql: include_str!("../migrations/0030_landing_commit.sql"),
     },
+    Migration {
+        version: 31,
+        name: "actor_repository_paths",
+        sql: include_str!("../migrations/0031_actor_repository_paths.sql"),
+    },
 ];
 
 struct Migration {

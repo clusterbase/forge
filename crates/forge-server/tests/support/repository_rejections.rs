@@ -29,15 +29,6 @@ async fn prove_creation_rejections(
         return Err("invalid credential was accepted".into());
     };
     assert_eq!(unauthenticated.code(), Code::Unauthenticated);
-    let unmapped_token = hydra_token_for(issuer, "unmapped-user", TEST_AUDIENCE)?;
-    let Err(unmapped) = client
-        .create_repository(request(&unmapped_token, "refs/heads/main")?)
-        .await
-    else {
-        return Err("unmapped Hydra identity was accepted".into());
-    };
-    assert_eq!(unmapped.code(), Code::FailedPrecondition);
-    assert_eq!(unmapped.message(), forge_protocol::HANDLE_REQUIRED);
     let wrong_audience = hydra_token_for(issuer, HYDRA_SUBJECT, "another-service")?;
     let Err(rejected_audience) = client
         .create_repository(request(&wrong_audience, "refs/heads/main")?)

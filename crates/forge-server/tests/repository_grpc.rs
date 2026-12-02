@@ -133,6 +133,11 @@ async fn repository_creation_contract() -> Result<(), Box<dyn Error + Send + Syn
     assert_write_permission(database.client()?, repository_id).await?;
 
     repository_rejections::prove(&mut client, &jwks.uri(), &token, repository_id).await?;
+    assert!(
+        forge_postgres::find_hydra_actor(database.client()?, "invalid-default-new-user")
+            .await?
+            .is_none()
+    );
     prove_grpc_web(address, &token, &created, repository_id).await?;
     prove_corrupt_receipt(database.client()?, &mut client, &token, repository_id).await?;
     repository_branches::prove(repository_branches::Contract {

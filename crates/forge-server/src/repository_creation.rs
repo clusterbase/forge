@@ -26,6 +26,11 @@ pub(super) async fn create<S: Send + Sync>(
             .map_err(|_| Status::invalid_argument("idempotency_key must be a UUID"))?;
         let default_ref_name = GitRefName::new(command.default_ref_name)
             .map_err(|_| Status::invalid_argument("default_ref_name is invalid"))?;
+        if !default_ref_name.as_str().starts_with("refs/heads/") {
+            return Err(map_creation_error(
+                &CreateRepositoryError::InvalidDefaultRef,
+            ));
+        }
         let name = RepositoryName::new(command.name)
             .map_err(|error| Status::invalid_argument(error.to_string()))?;
         let mut database = api.command_database.lock().await;

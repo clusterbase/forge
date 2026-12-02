@@ -37,8 +37,9 @@ async fn prove_creation_rejections(
         return Err("wrong Hydra audience was accepted".into());
     };
     assert_eq!(rejected_audience.code(), Code::Unauthenticated);
+    let fresh = hydra_token_for(issuer, "invalid-default-new-user", TEST_AUDIENCE)?;
     let Err(invalid_default) = client
-        .create_repository(request(token, "refs/tags/v1")?)
+        .create_repository(request(&fresh, "refs/tags/v1")?)
         .await
     else {
         return Err("non-branch default ref was accepted".into());

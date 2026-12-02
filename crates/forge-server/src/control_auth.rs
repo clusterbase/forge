@@ -178,12 +178,12 @@ async fn actor_id(database: &Client, subject: &str) -> Result<Uuid, Status> {
     find_hydra_actor(database, subject)
         .await
         .map_err(|_| Status::internal("identity lookup failed"))?
-        .ok_or_else(|| Status::unauthenticated("Hydra identity is not provisioned"))
+        .ok_or_else(|| Status::failed_precondition(forge_protocol::HANDLE_REQUIRED))
 }
 
 fn validate_subject(subject: &str) -> Result<(), Status> {
     if subject.is_empty() || subject.len() > 255 {
-        return Err(Status::unauthenticated("Hydra identity is not provisioned"));
+        return Err(Status::unauthenticated("invalid Hydra subject"));
     }
     Ok(())
 }

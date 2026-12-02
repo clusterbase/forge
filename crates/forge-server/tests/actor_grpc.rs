@@ -99,6 +99,22 @@ async fn prove_actor_handle_contract(
     assert_empty_subject_is_rejected(&mut actors, issuer).await?;
     assert_client_credentials_are_rejected(&mut actors, issuer).await?;
     let access_token = hydra_token(issuer, SUBJECT)?;
+    let create = CreateRepositoryRequest {
+        idempotency_key: Uuid::new_v4().to_string(),
+        default_ref_name: "refs/heads/main".to_owned(),
+        name: "project".to_owned(),
+    };
+    let Err(setup) = repositories
+        .create_repository(authenticated(&access_token, create.clone())?)
+        .await
+    else {
+        return Err("a new user created a repository without claiming a handle".into());
+    };
+    assert_eq!(setup.code(), Code::FailedPrecondition);
+    let browser_setup_message: String = serde_json::from_str(include_str!(
+        "../../../apps/forge/src/api/handle-required.json"
+    ))?;
+    assert_eq!(setup.message(), browser_setup_message);
     let Err(reserved) = actors
         .set_handle(authenticated(
             &access_token,
@@ -124,14 +140,7 @@ async fn prove_actor_handle_contract(
         .ok_or("SetHandle omitted the actor")?;
 
     let created = repositories
-        .create_repository(authenticated(
-            &access_token,
-            CreateRepositoryRequest {
-                idempotency_key: Uuid::new_v4().to_string(),
-                default_ref_name: "refs/heads/main".to_owned(),
-                name: "project".to_owned(),
-            },
-        )?)
+        .create_repository(authenticated(&access_token, create)?)
         .await?
         .into_inner();
     assert_eq!(created.owner, "pete");
@@ -159,6 +168,13 @@ async fn prove_actor_handle_contract(
         )?)
         .await?;
 
+    assert_taken_handle_is_rejected(&mut actors, issuer).await
+}
+
+async fn assert_taken_handle_is_rejected(
+    actors: &mut ActorServiceClient<tonic::transport::Channel>,
+    issuer: &str,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     let second_token = hydra_token(issuer, SECOND_SUBJECT)?;
     let Err(collision) = actors
         .set_handle(authenticated(

@@ -240,6 +240,9 @@ impl RepositoryService for RecordingRepositoryService {
             idempotency_key: command.idempotency_key,
             name: command.name.clone(),
         });
+        if command.name == "needs-handle" {
+            return Err(Status::failed_precondition(forge_protocol::HANDLE_REQUIRED));
+        }
         if self.unavailable.load(Ordering::Relaxed) {
             return Err(Status::unavailable("outcome unknown"));
         }
@@ -366,7 +369,8 @@ async fn repo_create_contract() -> Result<(), Box<dyn Error + Send + Sync>> {
     event_watch::list(&recorded_audit, address).await?;
     event_watch::prove(&recorded_watch, address).await?;
 
-    service_unavailable(&recorded, &unavailable, address).await?;
+    create_recovery::handle_required(address).await?;
+    create_recovery::service_unavailable(&recorded, &unavailable, address).await?;
 
     let _shutdown_result = shutdown_tx.send(());
     server.await??;
@@ -648,39 +652,6 @@ async fn publication_show(
     assert_eq!(request.authorization, "Bearer cli-test-token");
     assert_eq!(request.repository_id, REPOSITORY_ID);
     assert_eq!(request.receipt_id, IDEMPOTENCY_KEY);
-    Ok(())
-}
-
-async fn service_unavailable(
-    recorded: &Arc<tokio::sync::Mutex<Option<RecordedRequest>>>,
-    unavailable: &AtomicBool,
-    address: std::net::SocketAddr,
-) -> Result<(), Box<dyn Error + Send + Sync>> {
-    recorded.lock().await.take();
-    unavailable.store(true, Ordering::Relaxed);
-    let workspace = tempfile::tempdir()?;
-    let source = workspace.path().join("source");
-    initialize_source(&source, "main")?;
-    let output = tokio::task::spawn_blocking(move || {
-        Command::new(env!("CARGO_BIN_EXE_forge"))
-            .current_dir(source)
-            .env("FORGE_TOKEN", "cli-test-token")
-            .args([
-                "repo",
-                "create",
-                "project",
-                "--server",
-                &format!("http://{address}"),
-                "--idempotency-key",
-                IDEMPOTENCY_KEY,
-            ])
-            .output()
-    })
-    .await??;
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr)?;
-    assert!(stderr.contains(&format!("retry with --idempotency-key {IDEMPOTENCY_KEY}")));
-    assert!(!stderr.contains("cli-test-token"));
     Ok(())
 }
 

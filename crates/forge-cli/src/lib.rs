@@ -580,6 +580,14 @@ async fn create_repository(
         .create_repository(request)
         .await
         .map_err(|error| {
+            if error.code() == tonic::Code::FailedPrecondition
+                && error.message() == forge_protocol::HANDLE_REQUIRED
+            {
+                return std::io::Error::other(format!(
+                    "Open {} with your Cluster account and claim a Forge handle. Then retry with --idempotency-key {idempotency_key}.",
+                    server.as_url()
+                ));
+            }
             std::io::Error::other(format!(
                 "repository creation failed; retry with --idempotency-key {idempotency_key}: {error}"
             ))

@@ -242,7 +242,7 @@ pub async fn find_change(
              revision.head_generation, change.state \
              FROM changes AS change \
              JOIN repositories AS repository ON repository.id = change.repository_id \
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              JOIN repository_permissions AS permission \
                ON permission.repository_id = repository.id AND permission.actor_id = $1 \
              JOIN actors AS author ON author.id = change.author_actor_id \
@@ -496,7 +496,7 @@ async fn writable_repository(
         .query_opt(
             "SELECT repository.id, repository.default_ref_name, actor.handle \
              FROM repositories AS repository \
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              JOIN repository_permissions AS permission \
                ON permission.repository_id = repository.id AND permission.actor_id = $1 \
              JOIN actors AS actor ON actor.id = $1 \

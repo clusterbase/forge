@@ -10,7 +10,6 @@ Build and install the revision to verify with `make install`, then supply:
 
 - `FORGE_BIN`: absolute path to that installed `forge` binary.
 - `FORGE_SERVER`: credential-free public HTTP(S) server URL.
-- `FORGE_OWNER`: the authenticated actor's existing Forge handle.
 - `FORGE_TOKEN`: an access token, supplied through the environment, never a URL.
 - `FORGE_MINI_SOURCE`, optionally: a complete local Git checkout to clone into a temporary
   directory. Partial and shallow clones are rejected before remote creation;
@@ -24,7 +23,7 @@ make system-repository-create
 
 The workflow isolates Git configuration, credential helpers and Forge state.
 Each command has a one-minute deadline. It verifies the printed and configured
-remote, current-directory inference during creation, authenticated clone,
+remote (including a newly provisioned owner), current-directory inference during creation, authenticated clone,
 unauthenticated rejection, mixed new-object/existing-object atomic pushes,
 ref-only atomic pushes, fetched refs and `git fsck --full`. Source history stays
 in the disposable clone; the original checkout and remotes are not changed.

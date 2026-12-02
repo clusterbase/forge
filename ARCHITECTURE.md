@@ -166,9 +166,11 @@ Native gRPC and gRPC-Web authenticate Hydra-issued access tokens through the
 Forge access-token verifier using public `jsonwebtoken` and `reqwest` libraries,
 with an explicit issuer and required audience. Its JWKS cache bounds response
 bytes and key counts, serializes refreshes, and throttles unknown-key refreshes.
-Each verified Hydra subject claims one unique canonical handle for its durable
-Forge actor before normal use. That authenticated claim creates or renames the
-same actor atomically; PostgreSQL remains authoritative for identity links and
+First repository creation assigns a default handle to a verified subject without
+interrupting publication. Concurrent publications and explicit handle claims
+serialize on the subject. Claiming a custom handle updates the same durable
+actor. Forge reserves the original generated path for that actor so bound
+Projects and existing Git remotes keep working after a rename; PostgreSQL remains authoritative for identity links and
 repository permissions. Authentication backend failures remain distinct from
 rejected credentials. Smart Git HTTP uses separately issued opaque Forge
 credentials because ordinary Git clients do not own the browser's OAuth
@@ -414,7 +416,7 @@ handle registration remains unavailable to machine credentials. Unknown,
 expired, inactive, or incorrectly scoped machine identities fail closed;
 identity-service outages remain unavailable errors rather than authorization.
 
-The VM creator must already have a Forge actor. The guest receives only a
+First repository creation can also provision the verified VM creator. The guest receives only a
 five-minute access token; its Hydra client secret remains outside the VM.
 Forge's repository-scoped Git credentials cannot outlive that parent token.
 Previously issued Git capabilities remain usable only until their bounded

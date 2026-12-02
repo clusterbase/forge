@@ -251,7 +251,7 @@ pub async fn list_accessible_published_branches(
                  SELECT repository.id, repository.default_ref_name \
                  FROM repository_permissions AS permission \
                  JOIN repositories AS repository ON repository.id = permission.repository_id \
-                 JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+                 JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
                  WHERE permission.actor_id = $1 AND owner.handle = $2 \
                    AND repository.name = $3\
              ) \

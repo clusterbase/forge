@@ -288,7 +288,7 @@ pub async fn find_repository_by_owner_name(
         .query_opt(
             "SELECT repository.id \
              FROM repositories AS repository \
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              WHERE owner.handle = $1 AND repository.name = $2",
             &[&owner.as_str(), &name.as_str()],
         )
@@ -521,7 +521,7 @@ pub(crate) async fn lock_writable_repository(
     transaction
         .query_opt(
             "SELECT repository.id FROM repositories AS repository \
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              JOIN repository_permissions AS permission \
                ON permission.repository_id = repository.id AND permission.actor_id = $1 \
              WHERE owner.handle = $2 AND repository.name = $3 \

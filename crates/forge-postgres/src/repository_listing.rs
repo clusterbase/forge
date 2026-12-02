@@ -258,7 +258,7 @@ pub async fn find_accessible_repository(
                     default_ref.object_id, default_ref.generation \
              FROM repository_permissions AS permission \
              JOIN repositories AS repository ON repository.id = permission.repository_id \
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id \
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id \
              LEFT JOIN repository_refs AS default_ref \
                ON default_ref.repository_id = repository.id \
               AND default_ref.name = repository.default_ref_name \

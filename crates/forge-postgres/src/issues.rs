@@ -176,7 +176,7 @@ pub async fn find_issue(
              issue.title, issue.body, issue.state,
              FLOOR(EXTRACT(EPOCH FROM issue.created_at))::BIGINT
              FROM repositories AS repository
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id
              JOIN repository_permissions AS permission
                ON permission.repository_id = repository.id AND permission.actor_id = $1
              JOIN issues AS issue
@@ -209,7 +209,7 @@ pub async fn list_issues(
         .query(
             "WITH readable_repository AS (
                  SELECT repository.id FROM repositories AS repository
-                 JOIN actors AS owner ON owner.id = repository.owner_actor_id
+                 JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id
                  JOIN repository_permissions AS permission
                    ON permission.repository_id = repository.id AND permission.actor_id = $1
                  WHERE owner.handle = $2 AND repository.name = $3
@@ -406,7 +406,7 @@ async fn writable_repository(
     transaction
         .query_opt(
             "SELECT repository.id FROM repositories AS repository
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id
              JOIN repository_permissions AS permission
                ON permission.repository_id = repository.id AND permission.actor_id = $1
              WHERE owner.handle = $2 AND repository.name = $3
@@ -641,7 +641,7 @@ async fn writable_issue_repository(
     transaction
         .query_opt(
             "SELECT repository.id FROM repositories AS repository
-             JOIN actors AS owner ON owner.id = repository.owner_actor_id
+             JOIN actor_repository_paths AS owner ON owner.id = repository.owner_actor_id
              JOIN repository_permissions AS permission
                ON permission.repository_id = repository.id AND permission.actor_id = $1
              WHERE owner.handle = $2 AND repository.name = $3

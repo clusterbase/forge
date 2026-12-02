@@ -30,7 +30,7 @@ async fn schema_contract() -> TestResult {
     let migration_count = client
         .query_one("SELECT COUNT(*) FROM forge_schema_migrations", &[])
         .await?;
-    assert_eq!(migration_count.try_get::<_, i64>(0)?, 30);
+    assert_eq!(migration_count.try_get::<_, i64>(0)?, 31);
     let migration_versions = client
         .query(
             "SELECT version FROM forge_schema_migrations ORDER BY version",
@@ -40,7 +40,7 @@ async fn schema_contract() -> TestResult {
         .into_iter()
         .map(|row| row.try_get::<_, i64>(0))
         .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(migration_versions, (1_i64..=30).collect::<Vec<_>>());
+    assert_eq!(migration_versions, (1_i64..=31).collect::<Vec<_>>());
     let review_table = client
         .query_one("SELECT to_regclass('change_reviews')::TEXT", &[])
         .await?;

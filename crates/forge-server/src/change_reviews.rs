@@ -1,8 +1,6 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
-use forge_core::{
-    ActorHandle, ChangeReviewBody, ChangeReviewDecision as CoreDecision, RepositoryName,
-};
+use forge_core::{ChangeReviewBody, ChangeReviewDecision as CoreDecision};
 use forge_postgres::{
     ChangeReviewRecord, CreateChangeReviewCommand, CreateChangeReviewError, ListChangeReviewsError,
     ListChangeReviewsQuery, create_change_review, list_change_reviews,
@@ -27,16 +25,20 @@ pub(super) async fn create(
     command_database: &Mutex<Client>,
     request: Request<CreateChangeReviewRequest>,
 ) -> Result<Response<CreateChangeReviewResponse>, Status> {
-    let actor_id = authenticator.authenticate(&request, auth_database).await?;
+    let access = authenticator
+        .authorize_named(
+            auth_database,
+            command_database,
+            &request,
+            &request.get_ref().owner,
+            &request.get_ref().repository,
+        )
+        .await?;
     let command = request.into_inner();
     let key = command
         .idempotency_key
         .parse::<Uuid>()
         .map_err(|_| Status::invalid_argument("idempotency_key must be a UUID"))?;
-    let owner = ActorHandle::new(command.owner)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
-    let repository = RepositoryName::new(command.repository)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
     let change_number = NonZeroU64::new(command.change_number)
         .ok_or_else(|| Status::invalid_argument("change number must be positive"))?;
     let revision_number = NonZeroU64::new(command.revision_number)
@@ -54,10 +56,11 @@ pub(super) async fn create(
     let review = create_change_review(
         &mut database,
         &CreateChangeReviewCommand {
-            actor_id,
+            actor_id: access.individual,
+            grant_actor_id: access.grant,
             idempotency_key: key,
-            owner: &owner,
-            repository: &repository,
+            owner: &access.owner,
+            repository: &access.name,
             change_number,
             revision_number,
             decision,
@@ -75,14 +78,19 @@ pub(super) async fn create(
 pub(super) async fn list(
     authenticator: &ControlAuthenticator,
     auth_database: &Client,
+    command_database: &Mutex<Client>,
     request: Request<ListChangeReviewsRequest>,
 ) -> Result<Response<ListChangeReviewsResponse>, Status> {
-    let actor_id = authenticator.authenticate(&request, auth_database).await?;
+    let access = authenticator
+        .authorize_named(
+            auth_database,
+            command_database,
+            &request,
+            &request.get_ref().owner,
+            &request.get_ref().repository,
+        )
+        .await?;
     let query = request.into_inner();
-    let owner = ActorHandle::new(query.owner)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
-    let repository = RepositoryName::new(query.repository)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
     let change_number = NonZeroU64::new(query.change_number)
         .ok_or_else(|| Status::invalid_argument("change number must be positive"))?;
     let page_size = page_size(query.page_size)?;
@@ -90,9 +98,9 @@ pub(super) async fn list(
     let page = list_change_reviews(
         auth_database,
         &ListChangeReviewsQuery {
-            actor_id,
-            owner: &owner,
-            repository: &repository,
+            actor_id: access.grant,
+            owner: &access.owner,
+            repository: &access.name,
             change_number,
             before,
             page_size,

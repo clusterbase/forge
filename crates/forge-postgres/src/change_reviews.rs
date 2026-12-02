@@ -15,6 +15,8 @@ use crate::audit_history::{
 pub struct CreateChangeReviewCommand<'a> {
     /// Authenticated actor submitting the review.
     pub actor_id: Uuid,
+    /// Actor holding the validated repository grant.
+    pub grant_actor_id: Uuid,
     /// Caller-generated identity retained across transport retries.
     pub idempotency_key: Uuid,
     /// Canonical repository owner.
@@ -424,7 +426,7 @@ async fn review_target(
                AND permission.permission IN ('read', 'write') \
              FOR UPDATE OF repository",
             &[
-                &command.actor_id,
+                &command.grant_actor_id,
                 &command.owner.as_str(),
                 &command.repository.as_str(),
             ],

@@ -49,6 +49,7 @@ impl ChangeTestInput {
         issue_links: &'a [ChangeIssueLink],
     ) -> CreateChangeCommand<'a> {
         CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key,
             owner: &self.owner,
@@ -99,13 +100,18 @@ async fn change_landing_contract() -> TestResult {
     };
     let change = create_change(
         database.client_mut()?,
-        &input.command(IDEMPOTENCY_KEY, &input.content, &input.links),
+        &CreateChangeCommand {
+            actor_id: READER_ID,
+            ..input.command(IDEMPOTENCY_KEY, &input.content, &input.links)
+        },
     )
     .await?;
+    assert_eq!(change.author().as_str(), "reader");
     let landing_key = Uuid::new_v4();
     let landing_command = LandChangeCommand {
         prepared_merge: None,
-        actor_id: ACTOR_ID,
+        grant_actor_id: ACTOR_ID,
+        actor_id: READER_ID,
         idempotency_key: landing_key,
         owner: &input.owner,
         repository: &input.repository,
@@ -154,6 +160,7 @@ async fn prove_landing_preflight_and_replay(
 ) -> TestResult<forge_postgres::ChangeLandingRecord> {
     let reader_command = LandChangeCommand {
         prepared_merge: None,
+        grant_actor_id: READER_ID,
         actor_id: READER_ID,
         ..*command
     };
@@ -251,6 +258,7 @@ async fn stale_landing_contract() -> TestResult {
         database.client_mut()?,
         &LandChangeCommand {
             prepared_merge: None,
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &input.owner,

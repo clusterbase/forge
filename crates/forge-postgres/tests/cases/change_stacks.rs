@@ -44,6 +44,7 @@ async fn stack_landing_contract() -> TestResult {
     set_change_dependencies(
         database.client_mut()?,
         &SetChangeDependenciesCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner,
@@ -141,6 +142,7 @@ async fn create(
     Ok(create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner,
@@ -161,6 +163,7 @@ fn landing<'a>(
 ) -> TestResult<LandChangeCommand<'a>> {
     Ok(LandChangeCommand {
         prepared_merge: None,
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner,

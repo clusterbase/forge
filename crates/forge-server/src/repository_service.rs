@@ -16,10 +16,9 @@ use forge_objects::ObjectStoreError;
 use forge_postgres::{
     AccessibleRepository, CreateRepositoryError, ObjectLookupError, PublicationReceiptError,
     RepositoryListCursor, RepositoryListingError, RepositoryRefError, SetProtectedRefCommand,
-    SetProtectedRefError, authorize_actor_repository, create_repository,
-    find_accessible_repository, find_publication_receipt, find_repository_by_owner_name,
-    issue_git_credential, list_accessible_published_branches, list_accessible_repositories,
-    set_protected_ref,
+    SetProtectedRefError, authorize_actor_repository, find_accessible_repository,
+    find_publication_receipt, issue_scoped_git_credential, list_accessible_published_branches,
+    list_member_repositories, set_protected_ref,
 };
 use forge_protocol::v1::{
     Branch, CheckRepositoryRequest, CheckRepositoryResponse, CreateRepositoryRequest,
@@ -113,21 +112,29 @@ where
     ) -> Result<Response<ListRepositoriesResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
-                .authenticator
-                .authenticate(&request, &self.auth_database)
-                .await?;
+            let (subject, scope, _) = self.authenticator.repository_identity(&request).await?;
+            let actor = forge_postgres::find_hydra_actor(&self.auth_database, &subject)
+                .await
+                .map_err(|_| Status::internal("identity lookup failed"))?;
+            let organizations = match &self.authenticator.membership {
+                Some(directory) => directory.organizations(&subject, scope).await?,
+                None => Vec::new(),
+            };
             let query = request.into_inner();
             let page_size = repository_page_size(query.page_size)?;
             let cursor = decode_repository_cursor(&query.page_token)?;
-            let page = list_accessible_repositories(
+            let page = list_member_repositories(
                 &self.auth_database,
-                actor_id,
+                actor,
+                &organizations,
                 cursor.as_ref(),
                 page_size,
             )
             .await
             .map_err(|error| map_listing_error(&error))?;
+            if actor.is_none() && page.repositories().is_empty() {
+                return Err(Status::failed_precondition(forge_protocol::HANDLE_REQUIRED));
+            }
             let next_page_token = page
                 .next_cursor()
                 .map(encode_repository_cursor)
@@ -149,20 +156,25 @@ where
     ) -> Result<Response<GetRepositoryResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
+            let access = self
                 .authenticator
-                .authenticate(&request, &self.auth_database)
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().name,
+                )
                 .await?;
-            let query = request.into_inner();
-            let owner = ActorHandle::new(query.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let name = RepositoryName::new(query.name)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let repository =
-                find_accessible_repository(&self.auth_database, actor_id, &owner, &name)
-                    .await
-                    .map_err(|error| map_listing_error(&error))?
-                    .ok_or_else(|| Status::not_found("repository was not found"))?;
+            let repository = find_accessible_repository(
+                &self.auth_database,
+                access.grant,
+                &access.owner,
+                &access.name,
+            )
+            .await
+            .map_err(|error| map_listing_error(&error))?
+            .ok_or_else(|| Status::not_found("repository was not found"))?;
             Ok::<_, Status>(GetRepositoryResponse {
                 repository: Some(repository_message(&repository)),
             })
@@ -179,22 +191,24 @@ where
     ) -> Result<Response<ListBranchesResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
+            let access = self
                 .authenticator
-                .authenticate(&request, &self.auth_database)
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().name,
+                )
                 .await?;
             let query = request.into_inner();
-            let owner = ActorHandle::new(query.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let name = RepositoryName::new(query.name)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
             let page_size = repository_page_size(query.page_size)?;
             let after = decode_branch_cursor(&query.page_token)?;
             let page = list_accessible_published_branches(
                 &self.auth_database,
-                actor_id,
-                &owner,
-                &name,
+                access.grant,
+                &access.owner,
+                &access.name,
                 after.as_ref(),
                 page_size,
             )
@@ -339,32 +353,32 @@ where
     ) -> Result<Response<IssueGitCredentialResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let (actor_id, expiry) = self
+            let access = self
                 .authenticator
-                .authenticate_deadline(&request, &self.auth_database)
+                .authorize_named(
+                    &self.auth_database,
+                    &self.command_database,
+                    &request,
+                    &request.get_ref().owner,
+                    &request.get_ref().name,
+                )
                 .await?;
-            let expiry = expiry
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()
-                .and_then(|duration| i64::try_from(duration.as_secs()).ok())
-                .ok_or_else(|| Status::unauthenticated("invalid credential deadline"))?;
-            let command = request.into_inner();
-            let owner = ActorHandle::new(command.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let name = RepositoryName::new(command.name)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let repository_id = find_repository_by_owner_name(&self.auth_database, &owner, &name)
-                .await
-                .map_err(|_| Status::internal("repository lookup failed"))?
-                .ok_or_else(|| Status::not_found("repository was not found"))?;
+            let expiry = i64::try_from(access.expiry)
+                .map_err(|_| Status::unauthenticated("invalid credential deadline"))?;
             let token = random_git_credential()?;
             let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
             let mut database = self.command_database.lock().await;
-            let expires_at_unix_seconds =
-                issue_git_credential(&mut database, actor_id, repository_id, digest, expiry)
-                    .await
-                    .map_err(|_| Status::internal("Git credential issuance failed"))?
-                    .ok_or_else(|| Status::permission_denied("repository access is required"))?;
+            let expires_at_unix_seconds = issue_scoped_git_credential(
+                &mut database,
+                access.individual,
+                access.grant,
+                access.repository_id,
+                digest,
+                expiry,
+            )
+            .await
+            .map_err(|_| Status::internal("Git credential issuance failed"))?
+            .ok_or_else(|| Status::permission_denied("repository access is required"))?;
             drop(database);
             Ok::<_, Status>(IssueGitCredentialResponse {
                 token,

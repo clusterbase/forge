@@ -54,6 +54,7 @@ pub(crate) struct RejectedRepositoryIdAudit<'a> {
 }
 
 pub(crate) struct RejectedOwnedRepositoryAudit<'a> {
+    pub(crate) owner_id: Uuid,
     pub actor_id: Uuid,
     pub repository: &'a RepositoryName,
     pub operation: RepositoryAuditOperation,
@@ -342,7 +343,7 @@ pub(crate) async fn record_rejected_owned_repository_event(
             "INSERT INTO repository_audit_events \
              (repository_id, actor_id, operation, outcome, target, reason, idempotency_key) \
              SELECT id, $1, $2, 'rejected', $3, $4, $5 FROM repositories \
-             WHERE owner_actor_id = $1 AND name = $6",
+             WHERE owner_actor_id = $7 AND name = $6",
             &[
                 &event.actor_id,
                 &event.operation.as_str(),
@@ -350,6 +351,7 @@ pub(crate) async fn record_rejected_owned_repository_event(
                 &event.reason,
                 &event.idempotency_key,
                 &event.repository.as_str(),
+                &event.owner_id,
             ],
         )
         .await?;

@@ -100,6 +100,7 @@ async fn prove_ancestry_audit_classification(
     let repository = RepositoryName::new("project".to_owned())?;
     let command = LandChangeCommand {
         prepared_merge: None,
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner: &owner,
@@ -219,6 +220,7 @@ async fn prove_landing_replays_without_authority(
     let change = create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,
@@ -232,6 +234,7 @@ async fn prove_landing_replays_without_authority(
     .await?;
     let command = LandChangeCommand {
         prepared_merge: None,
+        grant_actor_id: ACTOR_ID,
         actor_id: ACTOR_ID,
         idempotency_key: Uuid::new_v4(),
         owner: &owner,

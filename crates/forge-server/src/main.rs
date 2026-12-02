@@ -183,6 +183,35 @@ fn object_reader(
     )
 }
 
+fn control_authenticator(
+    config: &forge_server::RuntimeConfig,
+) -> Result<forge_server::ControlAuthenticator, AppError> {
+    let verifier = hydra_verifier(config)?;
+    let warm_verifier = verifier.clone();
+    tokio::spawn(async move {
+        if let Err(error) = warm_verifier.refresh().await {
+            tracing::warn!(%error, "Hydra JWKS warm-up failed; requests will retry lazily");
+        }
+    });
+    let mut control_authenticator = forge_server::ControlAuthenticator::new(verifier);
+    if let Some(endpoint) = config.infra_identity_url() {
+        control_authenticator =
+            control_authenticator.with_vm_identity(endpoint, config.infra_ca_cert())?;
+    }
+    match (
+        std::env::var("FORGE_MEMBERSHIP_URL"),
+        std::env::var("FORGE_MEMBERSHIP_TOKEN"),
+    ) {
+        (Ok(url), Ok(token)) => {
+            control_authenticator =
+                control_authenticator.with_membership(&url, token, config.infra_ca_cert())?;
+        }
+        (Err(std::env::VarError::NotPresent), Err(std::env::VarError::NotPresent)) => {}
+        _ => return Err("both membership endpoint and token must be configured".into()),
+    }
+    Ok(control_authenticator)
+}
+
 async fn run(
     config: forge_server::RuntimeConfig,
     telemetry: forge_server::Telemetry,
@@ -197,18 +226,7 @@ async fn run(
     let database = Arc::new(client);
     let authority = Arc::new(authority);
     let reader = Arc::new(object_reader(&config)?);
-    let verifier = hydra_verifier(&config)?;
-    let warm_verifier = verifier.clone();
-    tokio::spawn(async move {
-        if let Err(error) = warm_verifier.refresh().await {
-            tracing::warn!(%error, "Hydra JWKS warm-up failed; requests will retry lazily");
-        }
-    });
-    let mut control_authenticator = forge_server::ControlAuthenticator::new(verifier);
-    if let Some(endpoint) = config.infra_identity_url() {
-        control_authenticator =
-            control_authenticator.with_vm_identity(endpoint, config.infra_ca_cert())?;
-    }
+    let control_authenticator = control_authenticator(&config)?;
     let http_listener = TcpListener::bind(config.http_listen_address()).await?;
     let grpc_listener = TcpListener::bind(config.grpc_listen_address()).await?;
     let (shutdown_tx, shutdown_rx) = oneshot::channel();

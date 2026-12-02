@@ -46,11 +46,7 @@ async fn concurrent_stale_review_contract() -> TestResult {
     migrate(database.client_mut()?).await?;
     seed_repository(&mut database).await?;
     let (owner, repository, change) = seed_change(&mut database).await?;
-    let reviewer_id = database
-        .client()?
-        .query_one("SELECT id FROM actors WHERE handle = 'reader'", &[])
-        .await?
-        .try_get(0)?;
+    let reviewer_id = crate::changes::READER_ID;
     let change_number = positive(change.number())?;
     let stale_revision = positive(1)?;
     let mut review_client = database.additional_client().await?;
@@ -88,6 +84,7 @@ async fn concurrent_stale_review_contract() -> TestResult {
         create_change_review(
             &mut review_client,
             &CreateChangeReviewCommand {
+                grant_actor_id: reviewer_id,
                 actor_id: reviewer_id,
                 idempotency_key: Uuid::new_v4(),
                 owner: &owner,
@@ -118,12 +115,9 @@ async fn review_creation_contract() -> TestResult {
     migrate(database.client_mut()?).await?;
     seed_repository(&mut database).await?;
     let (owner, repository, change) = seed_change(&mut database).await?;
-    let reviewer_id = database
-        .client()?
-        .query_one("SELECT id FROM actors WHERE handle = 'reader'", &[])
-        .await?
-        .try_get(0)?;
+    let reviewer_id = crate::changes::READER_ID;
     let command = CreateChangeReviewCommand {
+        grant_actor_id: ACTOR_ID,
         actor_id: reviewer_id,
         idempotency_key: REVIEW_KEY,
         owner: &owner,
@@ -168,6 +162,7 @@ async fn review_creation_contract() -> TestResult {
     let requested = create_change_review(
         database.client_mut()?,
         &CreateChangeReviewCommand {
+            grant_actor_id: reviewer_id,
             actor_id: reviewer_id,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,
@@ -211,6 +206,7 @@ async fn prove_closed_change_rejection(
         create_change_review(
             database.client_mut()?,
             &CreateChangeReviewCommand {
+                grant_actor_id: reviewer_id,
                 actor_id: reviewer_id,
                 idempotency_key: Uuid::new_v4(),
                 owner,
@@ -240,6 +236,7 @@ async fn prove_initial_failures(
         create_change_review(
             database.client_mut()?,
             &CreateChangeReviewCommand {
+                grant_actor_id: original.grant_actor_id,
                 actor_id: original.actor_id,
                 idempotency_key: original.idempotency_key,
                 owner: original.owner,
@@ -263,6 +260,7 @@ async fn prove_initial_failures(
         create_change_review(
             database.client_mut()?,
             &CreateChangeReviewCommand {
+                grant_actor_id: ACTOR_ID,
                 actor_id: ACTOR_ID,
                 idempotency_key: Uuid::new_v4(),
                 owner,
@@ -280,6 +278,7 @@ async fn prove_initial_failures(
         create_change_review(
             database.client_mut()?,
             &CreateChangeReviewCommand {
+                grant_actor_id: reviewer_id,
                 actor_id: reviewer_id,
                 idempotency_key: Uuid::new_v4(),
                 owner,
@@ -308,6 +307,7 @@ async fn prove_stale_creation(
         create_change_review(
             database.client_mut()?,
             &CreateChangeReviewCommand {
+                grant_actor_id: reviewer_id,
                 actor_id: reviewer_id,
                 idempotency_key: Uuid::new_v4(),
                 owner,
@@ -389,6 +389,7 @@ async fn seed_change(
     let change = create_change(
         database.client_mut()?,
         &CreateChangeCommand {
+            grant_actor_id: ACTOR_ID,
             actor_id: ACTOR_ID,
             idempotency_key: Uuid::new_v4(),
             owner: &owner,

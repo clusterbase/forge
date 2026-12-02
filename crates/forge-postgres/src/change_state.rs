@@ -12,6 +12,8 @@ use uuid::Uuid;
 pub struct SetChangeStateCommand<'a> {
     /// Authenticated actor.
     pub actor_id: Uuid,
+    /// Actor holding the validated repository grant.
+    pub grant_actor_id: Uuid,
     /// Stable command retry identity.
     pub idempotency_key: Uuid,
     /// Canonical repository owner.
@@ -184,7 +186,7 @@ async fn writable_change_repository(
              WHERE owner.handle = $2 AND repository.name = $3
                AND permission.permission = 'write' FOR UPDATE OF repository",
             &[
-                &command.actor_id,
+                &command.grant_actor_id,
                 &command.owner.as_str(),
                 &command.repository.as_str(),
             ],

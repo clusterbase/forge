@@ -22,6 +22,7 @@ pub(super) fn unused_control_authenticator() -> Result<ControlAuthenticator, Aut
 #[derive(Clone)]
 pub struct ControlAuthenticator {
     verifier: AccessTokenVerifier,
+    pub(super) membership: Option<crate::organization_access::Membership>,
     vm_identity: Option<crate::vm_identity::VmIdentityResolver>,
 }
 
@@ -32,6 +33,7 @@ impl ControlAuthenticator {
         Self {
             verifier,
             vm_identity: None,
+            membership: None,
         }
     }
 
@@ -47,6 +49,20 @@ impl ControlAuthenticator {
         self.vm_identity = Some(crate::vm_identity::VmIdentityResolver::new(
             endpoint, ca_cert,
         )?);
+        Ok(self)
+    }
+
+    /// Configures live repository membership checks against the organization directory.
+    ///
+    /// # Errors
+    /// Rejects empty service credentials and invalid HTTPS endpoints.
+    pub fn with_membership(
+        mut self,
+        url: &str,
+        token: String,
+        ca: Option<&std::path::Path>,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        self.membership = Some(crate::organization_access::Membership::new(url, token, ca)?);
         Ok(self)
     }
 
@@ -78,7 +94,7 @@ impl ControlAuthenticator {
     ) -> Result<(Uuid, SystemTime), Status> {
         let context = self.verify_context(request).await?;
         let expires_at = context.exp;
-        let subject = self.resolve_subject(request, context).await?;
+        let (subject, _) = self.resolve_subject(request, context).await?;
         validate_subject(&subject)?;
         let actor_id = actor_id(database, &subject).await?;
         let expiry = UNIX_EPOCH
@@ -92,14 +108,24 @@ impl ControlAuthenticator {
         request: &Request<T>,
     ) -> Result<String, Status> {
         let context = self.verify_context(request).await?;
-        self.resolve_subject(request, context).await
+        Ok(self.resolve_subject(request, context).await?.0)
+    }
+
+    pub(super) async fn repository_identity<T: Sync>(
+        &self,
+        request: &Request<T>,
+    ) -> Result<(String, Option<Uuid>, u64), Status> {
+        let context = self.verify_context(request).await?;
+        let expiry = context.exp;
+        let (subject, organization) = self.resolve_subject(request, context).await?;
+        Ok((subject, organization, expiry))
     }
 
     async fn resolve_subject<T: Sync>(
         &self,
         request: &Request<T>,
         context: VerifiedIdentity,
-    ) -> Result<String, Status> {
+    ) -> Result<(String, Option<Uuid>), Status> {
         validate_subject(&context.subject)?;
         if is_machine_candidate(&context)? {
             if !crate::vm_identity::is_forge_machine(&context) {
@@ -109,9 +135,10 @@ impl ControlAuthenticator {
                 .vm_identity
                 .as_ref()
                 .ok_or_else(|| Status::unauthenticated("Forge VM identity is not configured"))?;
-            return resolver.resolve(bearer_token(request)?).await;
+            let (subject, org) = resolver.resolve(bearer_token(request)?).await?;
+            return Ok((subject, Some(org)));
         }
-        Ok(context.subject)
+        Ok((context.subject, None))
     }
 
     pub(crate) async fn verify_human_subject<T: Sync>(

@@ -168,6 +168,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "actor_repository_paths",
         sql: include_str!("../migrations/0031_actor_repository_paths.sql"),
     },
+    Migration {
+        version: 32,
+        name: "organization_namespaces",
+        sql: include_str!("../migrations/0032_organization_namespaces.sql"),
+    },
 ];
 
 struct Migration {

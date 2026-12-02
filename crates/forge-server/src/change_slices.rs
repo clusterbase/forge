@@ -1,8 +1,6 @@
 use std::num::NonZeroU64;
 
-use forge_core::{
-    ActorHandle, ChangeSlice as CoreSlice, ChangeSliceKind as CoreKind, RepositoryName,
-};
+use forge_core::{ChangeSlice as CoreSlice, ChangeSliceKind as CoreKind};
 use forge_postgres::{SetChangeSlicesCommand, SetChangeSlicesError, set_change_slices};
 use forge_protocol::v1::{
     ChangeSlice, ChangeSliceKind, SetChangeSlicesRequest, SetChangeSlicesResponse,
@@ -20,16 +18,20 @@ pub(super) async fn set(
     command_database: &Mutex<Client>,
     request: Request<SetChangeSlicesRequest>,
 ) -> Result<Response<SetChangeSlicesResponse>, Status> {
-    let actor_id = authenticator.authenticate(&request, auth_database).await?;
+    let access = authenticator
+        .authorize_named(
+            auth_database,
+            command_database,
+            &request,
+            &request.get_ref().owner,
+            &request.get_ref().repository,
+        )
+        .await?;
     let request = request.into_inner();
     let key = request
         .idempotency_key
         .parse::<Uuid>()
         .map_err(|_| Status::invalid_argument("idempotency_key must be a UUID"))?;
-    let owner = ActorHandle::new(request.owner)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
-    let repository = RepositoryName::new(request.repository)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
     let parent_number = NonZeroU64::new(request.parent_number)
         .ok_or_else(|| Status::invalid_argument("parent number must be positive"))?;
     let slices = request
@@ -41,10 +43,11 @@ pub(super) async fn set(
     let result = set_change_slices(
         &mut database,
         &SetChangeSlicesCommand {
-            actor_id,
+            actor_id: access.individual,
+            grant_actor_id: access.grant,
             idempotency_key: key,
-            owner: &owner,
-            repository: &repository,
+            owner: &access.owner,
+            repository: &access.name,
             parent_number,
             slices: &slices,
         },

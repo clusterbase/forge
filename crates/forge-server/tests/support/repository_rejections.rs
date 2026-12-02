@@ -1,12 +1,18 @@
 use super::*;
 
 pub(super) async fn prove(
+    db: &tokio_postgres::Client,
     client: &mut RepositoryServiceClient<tonic::transport::Channel>,
     issuer: &str,
     token: &str,
     repository_id: Uuid,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     prove_creation_rejections(client, issuer, token).await?;
+    assert!(
+        forge_postgres::find_hydra_actor(db, "invalid-default-new-user")
+            .await?
+            .is_none()
+    );
     prove_access_rejections(client, issuer, token, repository_id).await
 }
 
@@ -37,8 +43,9 @@ async fn prove_creation_rejections(
         return Err("wrong Hydra audience was accepted".into());
     };
     assert_eq!(rejected_audience.code(), Code::Unauthenticated);
+    let fresh = hydra_token_for(issuer, "invalid-default-new-user", TEST_AUDIENCE)?;
     let Err(invalid_default) = client
-        .create_repository(request(token, "refs/tags/v1")?)
+        .create_repository(request(&fresh, "refs/tags/v1")?)
         .await
     else {
         return Err("non-branch default ref was accepted".into());

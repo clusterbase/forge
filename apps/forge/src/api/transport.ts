@@ -1,3 +1,4 @@
+import handleRequired from "./handle-required.json";
 import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 import { createGrpcWebTransport } from "@connectrpc/connect-web";
 import type { BrowserAuth } from "../auth/browser-auth";
@@ -5,7 +6,7 @@ import type { BrowserAuth } from "../auth/browser-auth";
 /** True when the signed-in Cluster identity has not claimed a Forge handle yet. */
 export function isUnprovisioned(error: unknown) {
   const connectError = ConnectError.from(error);
-  return connectError.code === Code.FailedPrecondition && connectError.rawMessage === "Sign in to Forge and claim a handle before continuing";
+  return connectError.code === Code.FailedPrecondition && connectError.rawMessage === handleRequired;
 }
 
 export type AuthenticatedTransport = ReturnType<typeof createAuthenticatedTransport>;

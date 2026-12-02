@@ -111,7 +111,10 @@ async fn prove_actor_handle_contract(
         return Err("a new user created a repository without claiming a handle".into());
     };
     assert_eq!(setup.code(), Code::FailedPrecondition);
-    assert_eq!(setup.message(), forge_protocol::HANDLE_REQUIRED);
+    let browser_setup_message: String = serde_json::from_str(include_str!(
+        "../../../apps/forge/src/api/handle-required.json"
+    ))?;
+    assert_eq!(setup.message(), browser_setup_message);
     let Err(reserved) = actors
         .set_handle(authenticated(
             &access_token,

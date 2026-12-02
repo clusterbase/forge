@@ -369,7 +369,7 @@ async fn repo_create_contract() -> Result<(), Box<dyn Error + Send + Sync>> {
     event_watch::list(&recorded_audit, address).await?;
     event_watch::prove(&recorded_watch, address).await?;
 
-    create_recovery::handle_required(address)?;
+    create_recovery::handle_required(address).await?;
     create_recovery::service_unavailable(&recorded, &unavailable, address).await?;
 
     let _shutdown_result = shutdown_tx.send(());

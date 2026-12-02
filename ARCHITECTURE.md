@@ -682,3 +682,19 @@ and elapsed time. Credentials and source contents must never be logged.
 they do not probe PostgreSQL or object storage per request. Dependency and
 cache-loss verification therefore requires the real Git and integrity workflows,
 not an HTTP readiness response alone.
+
+### Organization-owned Build repositories
+
+A verified VM identity contains its creator's subject and its enrolled
+organization UUID. A repository created through this identity belongs to that
+organization's stable Forge namespace. A human publishing directly creates a
+personal repository. Existing personal bindings retain their ownership.
+
+Forge authorizes organization repository lookup, branch listing, Git credential
+issuance, and each smart HTTP request against the current organization directory.
+The POST to the configured `FORGE_MEMBERSHIP_URL` uses the Forge service's
+`FORGE_MEMBERSHIP_TOKEN` and sends the authenticated subject and owning
+organization UUID. Use HTTPS or an internal Kubernetes service protected by NetworkPolicies. HTTP 204 grants access. Membership decisions are not cached.
+A VM is additionally restricted to its enrolled organization for organization
+repositories. The namespace holds the repository grant. Credentials and
+publication audit records identify the individual human.

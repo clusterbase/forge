@@ -17,8 +17,7 @@ use forge_git::{
 };
 use forge_objects::ImmutableObjectStore;
 use forge_postgres::{
-    PublishedRefSnapshot, authorize_repository, find_repository_by_owner_name,
-    load_published_ref_snapshot,
+    PublishedRefSnapshot, find_repository_by_owner_name, load_published_ref_snapshot,
 };
 use getrandom as _;
 #[cfg(test)]
@@ -57,6 +56,7 @@ mod git_push_tests;
 mod http_routes;
 mod issue_service;
 mod object_reader;
+mod organization_access;
 mod page_token;
 mod protocol_server;
 mod publication_maintenance;
@@ -630,7 +630,7 @@ where
     let body = git_push_body::read(request.into_body())
         .await
         .map_err(IntoResponse::into_response)?;
-    Ok((repository_id, authorization.actor_id(), admission, body))
+    Ok((repository_id, authorization, admission, body))
 }
 
 async fn authorized_snapshot<S>(
@@ -639,14 +639,7 @@ async fn authorized_snapshot<S>(
     repository: &str,
     headers: &HeaderMap,
     permission: RepositoryPermission,
-) -> Result<
-    (
-        uuid::Uuid,
-        PublishedRefSnapshot,
-        forge_postgres::RepositoryAuthorization,
-    ),
-    Response,
->
+) -> Result<(uuid::Uuid, PublishedRefSnapshot, uuid::Uuid), Response>
 where
     S: Send + Sync + 'static,
 {
@@ -662,18 +655,14 @@ where
             .ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
     let credential_digest =
         git_auth::credential_digest(headers).ok_or_else(git_auth::unauthorized)?;
-    let authorization = match authorize_repository(
+    let authorization = organization_access::git_actor(
         &state.databases.reads,
+        state.control_authenticator.membership.as_ref(),
         repository_id,
         credential_digest,
         permission,
     )
-    .await
-    {
-        Ok(Some(authorization)) => authorization,
-        Ok(None) => return Err(git_auth::unauthorized()),
-        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-    };
+    .await?;
     load_published_ref_snapshot(&state.databases.reads, repository_id)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?

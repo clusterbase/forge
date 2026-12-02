@@ -110,14 +110,45 @@ pub async fn create_repository(
     name: &RepositoryName,
     default_ref_name: &GitRefName,
 ) -> Result<CreatedRepository, CreateRepositoryError> {
-    let result =
-        execute_create_repository(client, actor_id, idempotency_key, name, default_ref_name).await;
+    create_owned_repository(
+        client,
+        actor_id,
+        actor_id,
+        idempotency_key,
+        name,
+        default_ref_name,
+    )
+    .await
+}
+
+/// Creates a repository in a previously authorized namespace, recording the individual actor.
+///
+/// # Errors
+/// Returns a conflict if an idempotent replay names another owner, branch or repository.
+pub async fn create_owned_repository(
+    client: &mut Client,
+    actor_id: Uuid,
+    owner_id: Uuid,
+    idempotency_key: Uuid,
+    name: &RepositoryName,
+    default_ref_name: &GitRefName,
+) -> Result<CreatedRepository, CreateRepositoryError> {
+    let result = execute_create_repository(
+        client,
+        actor_id,
+        owner_id,
+        idempotency_key,
+        name,
+        default_ref_name,
+    )
+    .await;
     if let Err(error) = &result
         && let Some(reason) = create_repository_rejection_reason(error)
     {
         record_rejected_owned_repository_event(
             client,
             &RejectedOwnedRepositoryAudit {
+                owner_id,
                 actor_id,
                 repository: name,
                 operation: forge_core::RepositoryAuditOperation::CreateRepository,
@@ -134,6 +165,7 @@ pub async fn create_repository(
 async fn execute_create_repository(
     client: &mut Client,
     actor_id: Uuid,
+    owner_id: Uuid,
     idempotency_key: Uuid,
     name: &RepositoryName,
     default_ref_name: &GitRefName,
@@ -144,7 +176,7 @@ async fn execute_create_repository(
     let transaction = client.transaction().await?;
     let candidate_repository_id = Uuid::new_v4();
     let owner: String = transaction
-        .query_one("SELECT handle FROM actors WHERE id = $1", &[&actor_id])
+        .query_one("SELECT handle FROM actors WHERE id = $1", &[&owner_id])
         .await?
         .try_get(0)?;
     let owner = ActorHandle::new(owner).map_err(CreateRepositoryError::InvalidOwner)?;
@@ -169,7 +201,7 @@ async fn execute_create_repository(
         insert_repository_record(
             &transaction,
             candidate_repository_id,
-            actor_id,
+            owner_id,
             name,
             default_ref_name,
         )
@@ -178,7 +210,7 @@ async fn execute_create_repository(
             .execute(
                 "INSERT INTO repository_permissions (repository_id, actor_id, permission) \
                  VALUES ($1, $2, 'write')",
-                &[&candidate_repository_id, &actor_id],
+                &[&candidate_repository_id, &owner_id],
             )
             .await?;
         CreatedRepository {
@@ -190,15 +222,18 @@ async fn execute_create_repository(
     } else {
         let existing = transaction
             .query_one(
-                "SELECT repository_id, default_ref_name, repository_name \
-                 FROM repository_creation_requests \
+                "SELECT request.repository_id, request.default_ref_name, request.repository_name, repository.owner_actor_id \
+                 FROM repository_creation_requests AS request JOIN repositories AS repository ON repository.id=request.repository_id \
                  WHERE actor_id = $1 AND idempotency_key = $2",
                 &[&actor_id, &idempotency_key],
             )
             .await?;
         let existing_default: &str = existing.try_get(1)?;
         let existing_name: &str = existing.try_get(2)?;
-        if existing_default != default_ref_name.as_str() || existing_name != name.as_str() {
+        if existing.try_get::<_, Uuid>(3)? != owner_id
+            || existing_default != default_ref_name.as_str()
+            || existing_name != name.as_str()
+        {
             return Err(CreateRepositoryError::IdempotencyConflict);
         }
         CreatedRepository {
@@ -309,6 +344,29 @@ pub async fn issue_git_credential(
     token_digest: [u8; 32],
     expires_at: i64,
 ) -> Result<Option<i64>, tokio_postgres::Error> {
+    issue_scoped_git_credential(
+        client,
+        actor_id,
+        actor_id,
+        repository_id,
+        token_digest,
+        expires_at,
+    )
+    .await
+}
+
+/// Issues an actor-attributed credential using the authorized repository namespace's grant.
+///
+/// # Errors
+/// Returns the underlying database error on failure.
+pub async fn issue_scoped_git_credential(
+    client: &mut Client,
+    actor_id: Uuid,
+    grant_actor: Uuid,
+    repository_id: Uuid,
+    token_digest: [u8; 32],
+    expires_at: i64,
+) -> Result<Option<i64>, tokio_postgres::Error> {
     let transaction = client.transaction().await?;
     transaction
         .execute(
@@ -324,7 +382,7 @@ pub async fn issue_git_credential(
              (id, actor_id, repository_id, token_digest, expires_at) \
              SELECT $1, $2, $3, $4, LEAST(CURRENT_TIMESTAMP + INTERVAL '15 minutes', TO_TIMESTAMP($5::bigint::double precision)) \
              FROM repository_permissions \
-             WHERE repository_id = $3 AND actor_id = $2 AND TO_TIMESTAMP($5::bigint::double precision) > CURRENT_TIMESTAMP \
+             WHERE repository_id = $3 AND actor_id = $6 AND TO_TIMESTAMP($5::bigint::double precision) > CURRENT_TIMESTAMP \
              RETURNING EXTRACT(EPOCH FROM expires_at)::BIGINT",
             &[
                 &Uuid::new_v4(),
@@ -332,6 +390,7 @@ pub async fn issue_git_credential(
                 &repository_id,
                 &token_digest.as_slice(),
                 &expires_at,
+                &grant_actor,
             ],
         )
         .await?

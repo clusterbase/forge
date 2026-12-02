@@ -16,10 +16,9 @@ use forge_objects::ObjectStoreError;
 use forge_postgres::{
     AccessibleRepository, CreateRepositoryError, ObjectLookupError, PublicationReceiptError,
     RepositoryListCursor, RepositoryListingError, RepositoryRefError, SetProtectedRefCommand,
-    SetProtectedRefError, authorize_actor_repository, create_repository,
-    find_accessible_repository, find_publication_receipt, find_repository_by_owner_name,
-    issue_git_credential, list_accessible_published_branches, list_accessible_repositories,
-    set_protected_ref,
+    SetProtectedRefError, authorize_actor_repository, find_accessible_repository,
+    find_publication_receipt, find_repository_by_owner_name, issue_scoped_git_credential,
+    list_accessible_published_branches, list_accessible_repositories, set_protected_ref,
 };
 use forge_protocol::v1::{
     Branch, CheckRepositoryRequest, CheckRepositoryResponse, CreateRepositoryRequest,
@@ -100,6 +99,52 @@ pub(super) struct RepositoryApi<S> {
     integrity_slots: Arc<Semaphore>,
 }
 
+impl<S: Send + Sync> RepositoryApi<S> {
+    async fn authorize_named<T: Sync>(
+        &self,
+        request: &Request<T>,
+        owner: &str,
+        name: &str,
+    ) -> Result<(Uuid, Option<Uuid>, ActorHandle, RepositoryName, u64), Status> {
+        let (subject, scope, expiry) = self.authenticator.repository_identity(request).await?;
+        let owner = ActorHandle::new(owner.to_owned())
+            .map_err(|e| Status::invalid_argument(e.to_string()))?;
+        let name = RepositoryName::new(name.to_owned())
+            .map_err(|e| Status::invalid_argument(e.to_string()))?;
+        let repository = find_repository_by_owner_name(&self.auth_database, &owner, &name)
+            .await
+            .map_err(|_| Status::internal("repository lookup failed"))?
+            .ok_or_else(crate::organization_access::hidden)?;
+        let org = forge_postgres::repository_organization(&self.auth_database, repository)
+            .await
+            .map_err(|_| Status::internal("repository ownership lookup failed"))?;
+        let (actor, grant) = if let Some((org, namespace)) = org {
+            self.authenticator
+                .membership
+                .as_ref()
+                .ok_or_else(crate::organization_access::unavailable)?
+                .check(&subject, org, scope)
+                .await?;
+            let mut db = self.command_database.lock().await;
+            (
+                forge_postgres::ensure_publish_actor(&mut db, &subject)
+                    .await
+                    .map_err(|_| Status::internal("Forge account provisioning failed"))?,
+                Some(namespace),
+            )
+        } else {
+            (
+                forge_postgres::find_hydra_actor(&self.auth_database, &subject)
+                    .await
+                    .map_err(|_| Status::internal("actor lookup failed"))?
+                    .ok_or_else(crate::organization_access::hidden)?,
+                None,
+            )
+        };
+        Ok((actor, grant, owner, name, expiry))
+    }
+}
+
 #[tonic::async_trait]
 impl<S> RepositoryService for RepositoryApi<S>
 where
@@ -149,15 +194,10 @@ where
     ) -> Result<Response<GetRepositoryResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
-                .authenticator
-                .authenticate(&request, &self.auth_database)
+            let (actor, grant, owner, name, _) = self
+                .authorize_named(&request, &request.get_ref().owner, &request.get_ref().name)
                 .await?;
-            let query = request.into_inner();
-            let owner = ActorHandle::new(query.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let name = RepositoryName::new(query.name)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
+            let actor_id = grant.unwrap_or(actor);
             let repository =
                 find_accessible_repository(&self.auth_database, actor_id, &owner, &name)
                     .await
@@ -179,15 +219,11 @@ where
     ) -> Result<Response<ListBranchesResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let actor_id = self
-                .authenticator
-                .authenticate(&request, &self.auth_database)
+            let (actor, grant, owner, name, _) = self
+                .authorize_named(&request, &request.get_ref().owner, &request.get_ref().name)
                 .await?;
+            let actor_id = grant.unwrap_or(actor);
             let query = request.into_inner();
-            let owner = ActorHandle::new(query.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let name = RepositoryName::new(query.name)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
             let page_size = repository_page_size(query.page_size)?;
             let after = decode_branch_cursor(&query.page_token)?;
             let page = list_accessible_published_branches(
@@ -339,20 +375,11 @@ where
     ) -> Result<Response<IssueGitCredentialResponse>, Status> {
         let _admission = try_admit(&self.request_slots)?;
         let operation = async {
-            let (actor_id, expiry) = self
-                .authenticator
-                .authenticate_deadline(&request, &self.auth_database)
+            let (actor_id, grant, owner, name, expiry) = self
+                .authorize_named(&request, &request.get_ref().owner, &request.get_ref().name)
                 .await?;
-            let expiry = expiry
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()
-                .and_then(|duration| i64::try_from(duration.as_secs()).ok())
-                .ok_or_else(|| Status::unauthenticated("invalid credential deadline"))?;
-            let command = request.into_inner();
-            let owner = ActorHandle::new(command.owner)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
-            let name = RepositoryName::new(command.name)
-                .map_err(|error| Status::invalid_argument(error.to_string()))?;
+            let expiry = i64::try_from(expiry)
+                .map_err(|_| Status::unauthenticated("invalid credential deadline"))?;
             let repository_id = find_repository_by_owner_name(&self.auth_database, &owner, &name)
                 .await
                 .map_err(|_| Status::internal("repository lookup failed"))?
@@ -360,11 +387,17 @@ where
             let token = random_git_credential()?;
             let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
             let mut database = self.command_database.lock().await;
-            let expires_at_unix_seconds =
-                issue_git_credential(&mut database, actor_id, repository_id, digest, expiry)
-                    .await
-                    .map_err(|_| Status::internal("Git credential issuance failed"))?
-                    .ok_or_else(|| Status::permission_denied("repository access is required"))?;
+            let expires_at_unix_seconds = issue_scoped_git_credential(
+                &mut database,
+                actor_id,
+                grant.unwrap_or(actor_id),
+                repository_id,
+                digest,
+                expiry,
+            )
+            .await
+            .map_err(|_| Status::internal("Git credential issuance failed"))?
+            .ok_or_else(|| Status::permission_denied("repository access is required"))?;
             drop(database);
             Ok::<_, Status>(IssueGitCredentialResponse {
                 token,

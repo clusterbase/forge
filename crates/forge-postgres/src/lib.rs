@@ -16,11 +16,15 @@ mod issue_comments;
 mod issues;
 mod migrations;
 mod object_lookup;
+mod organization_namespaces;
 mod protected_refs;
 mod publication;
 mod publication_attempt;
 mod publication_audit;
 mod publication_receipt;
+pub use organization_namespaces::{
+    ensure_organization_namespace, organization_git_actor, repository_organization,
+};
 mod repository_access;
 mod repository_events;
 mod repository_import;
@@ -95,8 +99,8 @@ pub use publication_receipt::{
 };
 pub use repository_access::{
     CreateRepositoryError, CreatedRepository, RepositoryAuthorization, authorize_actor_repository,
-    authorize_repository, create_repository, find_hydra_actor, find_repository_by_owner_name,
-    issue_git_credential,
+    authorize_repository, create_owned_repository, create_repository, find_hydra_actor,
+    find_repository_by_owner_name, issue_git_credential, issue_scoped_git_credential,
 };
 pub use repository_events::{
     MAX_REPOSITORY_EVENT_BATCH, ReadRepositoryEventsError, RepositoryEventBatch,

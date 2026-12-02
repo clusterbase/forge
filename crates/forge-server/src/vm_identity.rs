@@ -21,34 +21,11 @@ impl VmIdentityResolver {
         endpoint: &str,
         ca_cert: Option<&Path>,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
-        let endpoint = Url::parse(endpoint)?;
-        if endpoint.scheme() != "https"
-            || endpoint.host_str().is_none()
-            || !endpoint.username().is_empty()
-            || endpoint.password().is_some()
-            || endpoint.query().is_some()
-            || endpoint.fragment().is_some()
-        {
-            return Err(std::io::Error::other(
-                "Infra identity endpoint must be a credential-free HTTPS URL",
-            )
-            .into());
-        }
-        let mut client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy();
-        if let Some(path) = ca_cert {
-            client =
-                client.add_root_certificate(reqwest::Certificate::from_pem(&std::fs::read(path)?)?);
-        }
-        Ok(Self {
-            client: client.build()?,
-            endpoint,
-        })
+        let (client, endpoint) = trusted_endpoint(endpoint, ca_cert, false)?;
+        Ok(Self { client, endpoint })
     }
 
-    pub(super) async fn resolve(&self, token: &str) -> Result<String, Status> {
+    pub(super) async fn resolve(&self, token: &str) -> Result<(String, uuid::Uuid), Status> {
         let mut response = self
             .client
             .get(self.endpoint.clone())
@@ -75,8 +52,45 @@ impl VmIdentityResolver {
             .and_then(serde_json::Value::as_str)
             .filter(|subject| !subject.is_empty() && subject.len() <= 255)
             .ok_or_else(unavailable)?;
-        Ok(subject.to_owned())
+        let organization = value
+            .get("organization_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|raw| uuid::Uuid::parse_str(raw).ok())
+            .filter(|id| !id.is_nil())
+            .ok_or_else(unavailable)?;
+        Ok((subject.to_owned(), organization))
     }
+}
+
+pub(super) fn trusted_endpoint(
+    endpoint: &str,
+    ca_cert: Option<&Path>,
+    allow_cluster_service: bool,
+) -> Result<(reqwest::Client, Url), Box<dyn Error + Send + Sync>> {
+    let endpoint = Url::parse(endpoint)?;
+    let internal = allow_cluster_service
+        && endpoint.scheme() == "http"
+        && endpoint
+            .host_str()
+            .is_some_and(|host| host.ends_with(".svc.cluster.local"));
+    if (!internal && endpoint.scheme() != "https")
+        || endpoint.host_str().is_none()
+        || !endpoint.username().is_empty()
+        || endpoint.password().is_some()
+        || endpoint.query().is_some()
+        || endpoint.fragment().is_some()
+    {
+        return Err(std::io::Error::other("invalid identity service endpoint").into());
+    }
+    let mut client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy();
+    if let Some(path) = ca_cert {
+        client =
+            client.add_root_certificate(reqwest::Certificate::from_pem(&std::fs::read(path)?)?);
+    }
+    Ok((client.build()?, endpoint))
 }
 
 fn unavailable() -> Status {
@@ -136,7 +150,7 @@ mod tests {
                             .and_then(|value| value.to_str().ok()),
                         Some("Bearer test-machine")
                     );
-                    "{\"subject\":\"creator\"}"
+                    "{\"subject\":\"creator\",\"organization_id\":\"00000000-0000-0000-0000-000000000001\"}"
                 }),
             )
             .route("/denied", get(|| async { StatusCode::UNAUTHORIZED }))
@@ -154,7 +168,10 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         let mut resolver = VmIdentityResolver::new("https://infra.example.test/identity", None)?;
         resolver.endpoint = Url::parse(&format!("http://{address}/ok"))?;
-        assert_eq!(resolver.resolve("test-machine").await?, "creator");
+        assert_eq!(
+            resolver.resolve("test-machine").await?,
+            ("creator".to_owned(), uuid::Uuid::from_u128(1))
+        );
         for (path, code) in [
             ("denied", tonic::Code::Unauthenticated),
             ("unavailable", tonic::Code::Unavailable),

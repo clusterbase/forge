@@ -28,11 +28,30 @@ struct ConfigFile {
     auth: AuthConfig,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(super) struct AuthConfig {
-    pub(super) issuer: Option<String>,
+    pub(super) issuer: String,
+    pub(super) client_id: String,
+    pub(super) audience: String,
+    pub(super) authorization_path: String,
+    pub(super) token_path: String,
+    pub(super) device_path: String,
     pub(super) ca_cert: Option<PathBuf>,
+}
+
+impl Default for AuthConfig {
+    fn default() -> Self {
+        Self {
+            issuer: "https://accounts.clusterbase.ai".into(),
+            client_id: "cluster-forge".into(),
+            audience: "agent-api".into(),
+            authorization_path: "oauth2/auth".into(),
+            token_path: "oauth2/token".into(),
+            device_path: "oauth2/device/auth".into(),
+            ca_cert: None,
+        }
+    }
 }
 
 pub(super) fn server() -> Result<Option<String>, ConfigError> {

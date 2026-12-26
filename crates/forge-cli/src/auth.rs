@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::config::state_directory;
+use crate::config::{AuthConfig, state_directory};
 
 mod browser;
 mod lock;
@@ -21,7 +21,6 @@ use lock::AuthLock;
 const ISSUER_ENV: &str = "FORGE_AUTH_ISSUER";
 const CA_CERT_ENV: &str = "SSL_CERT_FILE";
 const SESSION_FILE: &str = "session.json";
-const DEFAULT_ISSUER: &str = "https://accounts.clusterbase.ai";
 const EXPIRY_SKEW_SECONDS: u64 = 60;
 
 #[derive(Deserialize, Serialize)]
@@ -30,6 +29,8 @@ pub(super) struct Session {
     refresh_token: String,
     expires_at: u64,
     issuer: String,
+    client_id: String,
+    audience: String,
 }
 
 #[derive(Debug, Error)]
@@ -50,8 +51,8 @@ pub(super) enum AuthError {
     Output(#[source] std::io::Error),
     #[error("invalid Forge OAuth issuer: {0}")]
     InvalidIssuer(String),
-    #[error("saved session belongs to {saved}, but the active issuer is {active}")]
-    IssuerMismatch { saved: String, active: String },
+    #[error("OAuth profile changed. Run `forge auth logout` and then `forge auth login`.")]
+    ProfileMismatch,
     #[error("Forge session has expired; run `forge auth login`")]
     SessionExpired,
     #[error("not logged in; run `forge auth login`")]
@@ -114,17 +115,17 @@ pub(super) async fn login(
         }
         confirm_replacement()?;
     }
-    let issuer = active_issuer()?;
+    let provider = active_provider()?;
     let session = if device {
-        run_device_login(issuer).await?
+        run_device_login(provider).await?
     } else if browser {
-        browser::login(&issuer, browser::OpenPolicy::Manual).await?
+        browser::login(&provider, browser::OpenPolicy::Manual).await?
     } else if automatic_device_login() {
-        run_device_login(issuer).await?
+        run_device_login(provider).await?
     } else {
-        match browser::login(&issuer, browser::OpenPolicy::Automatic).await {
+        match browser::login(&provider, browser::OpenPolicy::Automatic).await {
             Ok(session) => session,
-            Err(AuthError::BrowserUnavailable) => run_device_login(issuer).await?,
+            Err(AuthError::BrowserUnavailable) => run_device_login(provider).await?,
             Err(error) => return Err(error),
         }
     };
@@ -153,14 +154,14 @@ fn confirm_replacement() -> Result<(), AuthError> {
     }
 }
 
-async fn run_device_login(issuer: String) -> Result<Session, AuthError> {
-    tokio::task::spawn_blocking(move || device_login(&issuer))
+async fn run_device_login(provider: AuthConfig) -> Result<Session, AuthError> {
+    tokio::task::spawn_blocking(move || device_login(&provider))
         .await
         .map_err(|error| AuthError::OAuth(error.to_string()))?
 }
 
-fn device_login(issuer: &str) -> Result<Session, AuthError> {
-    let authorization = oauth::start_device(issuer)?;
+fn device_login(provider: &AuthConfig) -> Result<Session, AuthError> {
+    let authorization = oauth::start_device(provider)?;
     let mut stderr = io::stderr().lock();
     writeln!(stderr, "To sign in, open this URL in your browser:").map_err(AuthError::Output)?;
     if let Some(complete) = authorization.verification_uri_complete() {
@@ -178,7 +179,7 @@ fn device_login(issuer: &str) -> Result<Session, AuthError> {
             .map_err(AuthError::Output)?;
     }
     writeln!(stderr, "Waiting for approval...").map_err(AuthError::Output)?;
-    oauth::poll_device(issuer, &authorization, unix_now()?)
+    oauth::poll_device(provider, &authorization, unix_now()?)
 }
 
 fn automatic_device_login() -> bool {
@@ -215,8 +216,8 @@ fn current_session() -> Result<Option<Session>, AuthError> {
     let Some(session) = load_session()? else {
         return Ok(None);
     };
-    let active = active_issuer()?;
-    ensure_session_issuer(&session, &active)?;
+    let active = active_provider()?;
+    ensure_session_profile(&session, &active)?;
     let now = unix_now()?;
     if session.expires_at > now.saturating_add(EXPIRY_SKEW_SECONDS) {
         return Ok(Some(session));
@@ -227,7 +228,7 @@ fn current_session() -> Result<Option<Session>, AuthError> {
 
     let _lock = AuthLock::refresh(&state_directory()?)?;
     let session = load_session()?.ok_or(AuthError::SessionExpired)?;
-    ensure_session_issuer(&session, &active)?;
+    ensure_session_profile(&session, &active)?;
     if session.expires_at > unix_now()?.saturating_add(EXPIRY_SKEW_SECONDS) {
         return Ok(Some(session));
     }
@@ -236,14 +237,14 @@ fn current_session() -> Result<Option<Session>, AuthError> {
     Ok(Some(refreshed))
 }
 
-fn ensure_session_issuer(session: &Session, active: &str) -> Result<(), AuthError> {
-    if session.issuer == active {
-        return Ok(());
+fn ensure_session_profile(session: &Session, active: &AuthConfig) -> Result<(), AuthError> {
+    if session.issuer != active.issuer
+        || session.client_id != active.client_id
+        || session.audience != active.audience
+    {
+        return Err(AuthError::ProfileMismatch);
     }
-    Err(AuthError::IssuerMismatch {
-        saved: session.issuer.clone(),
-        active: active.to_owned(),
-    })
+    Ok(())
 }
 
 fn save_session(session: &Session) -> Result<(), AuthError> {
@@ -275,16 +276,32 @@ fn set_owner_only(_path: &Path) -> Result<(), AuthError> {
     Ok(())
 }
 
-fn active_issuer() -> Result<String, AuthError> {
-    let issuer = match env::var(ISSUER_ENV) {
-        Ok(issuer) => issuer,
-        Err(env::VarError::NotPresent) => crate::config::auth()?
-            .issuer
-            .unwrap_or_else(|| DEFAULT_ISSUER.to_owned()),
+fn active_provider() -> Result<AuthConfig, AuthError> {
+    let mut config = crate::config::auth()?;
+    match env::var(ISSUER_ENV) {
+        Ok(issuer) => config.issuer = issuer,
+        Err(env::VarError::NotPresent) => {}
         Err(error) => return Err(AuthError::InvalidIssuer(error.to_string())),
-    };
-    validate_issuer(&issuer)?;
-    Ok(issuer)
+    }
+    validate_issuer(&config.issuer)?;
+    if config.client_id.is_empty()
+        || config.audience.is_empty()
+        || [
+            &config.authorization_path,
+            &config.token_path,
+            &config.device_path,
+        ]
+        .iter()
+        .any(|path| {
+            path.split('/').any(|part| matches!(part, "" | "." | ".."))
+                || path.contains(['?', '#', '\\', '%'])
+        })
+    {
+        return Err(AuthError::InvalidIssuer(
+            "expected client ID, audience and relative OAuth endpoint paths".into(),
+        ));
+    }
+    Ok(config)
 }
 
 pub(super) fn ca_cert_path() -> Result<Option<PathBuf>, AuthError> {
@@ -300,11 +317,10 @@ fn validate_issuer(issuer: &str) -> Result<(), AuthError> {
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
-        || url.path() != "/"
+        || issuer.ends_with('/')
     {
         return Err(AuthError::InvalidIssuer(
-            "issuer must be an origin without user information, path, query, or fragment"
-                .to_owned(),
+            "issuer must omit user information, query, fragment and trailing slash".to_owned(),
         ));
     }
     let host = url

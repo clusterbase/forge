@@ -168,7 +168,7 @@ fn auth_status_redacts_tokens_and_logout_removes_the_session() -> Result<(), Box
     let state = tempfile::tempdir()?;
     std::fs::write(
         state.path().join("session.json"),
-        r#"{"access_token":"secret-access","refresh_token":"secret-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai"}"#,
+        r#"{"access_token":"secret-access","refresh_token":"secret-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai","client_id":"cluster-forge","audience":"agent-api"}"#,
     )?;
 
     let status = Command::new(env!("CARGO_BIN_EXE_forge"))
@@ -234,7 +234,9 @@ fn auth_status_refreshes_and_persists_an_expired_session()
                     "access_token": "expired-access",
                     "refresh_token": "old-refresh",
                     "expires_at": 1,
-                    "issuer": issuer
+                    "issuer": issuer,
+                    "client_id": "cluster-forge",
+                    "audience": "agent-api"
                 }))?,
             )?;
             let state_path = state.path().to_owned();
@@ -277,17 +279,25 @@ fn auth_login_device_saves_a_refreshable_session() -> Result<(), Box<dyn Error +
         .block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
             let address = listener.local_addr()?;
-            let issuer = format!("http://{address}");
+            let issuer = format!("http://{address}/realms/forge");
             let app = Router::new()
                 .route(
-                    "/oauth2/device/auth",
-                    post(|| async {
+                    "/realms/forge/protocol/openid-connect/auth/device",
+                    post(|body: String| async move {
+                        let form = url::form_urlencoded::parse(body.as_bytes()).collect::<std::collections::HashMap<_,_>>();
+                        assert_eq!(form["client_id"], "forge-cli");
+                        assert_eq!(form["audience"], "forge-api");
+                        assert_eq!(form["code_challenge_method"], "S256");
+                        assert_eq!(form["code_challenge"].len(), 43);
                         r#"{"device_code":"pending-secret","user_code":"ABCD-EFGH","verification_uri":"https://accounts.example/device","verification_uri_complete":"https://accounts.example/device?user_code=ABCD-EFGH","expires_in":300,"interval":0}"#
                     }),
                 )
                 .route(
-                    "/oauth2/token",
-                    post(|| async {
+                    "/realms/forge/protocol/openid-connect/token",
+                    post(|body: String| async move {
+                        let form = url::form_urlencoded::parse(body.as_bytes()).collect::<std::collections::HashMap<_,_>>();
+                        assert_eq!(form["client_id"], "forge-cli");
+                        assert_eq!(form["code_verifier"].len(), 43);
                         r#"{"access_token":"device-access","refresh_token":"device-refresh","expires_in":3600}"#
                     }),
                 );
@@ -303,7 +313,8 @@ fn auth_login_device_saves_a_refreshable_session() -> Result<(), Box<dyn Error +
             let state = tempfile::tempdir()?;
             std::fs::write(
                 state.path().join("config.toml"),
-                format!("[auth]\nissuer = {issuer:?}\n"),
+                include_str!("../../../deploy/local/config.toml")
+                    .replace("http://localhost:8081/realms/forge", &issuer),
             )?;
             let state_path = state.path().to_owned();
             let output = tokio::task::spawn_blocking(move || {
@@ -329,6 +340,8 @@ fn auth_login_device_saves_a_refreshable_session() -> Result<(), Box<dyn Error +
             assert!(!instructions.contains("device-refresh"));
             let saved: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(state.path().join("session.json"))?)?;
+            assert_eq!(saved["client_id"], "forge-cli");
+            assert_eq!(saved["audience"], "forge-api");
             assert_eq!(saved["access_token"], "device-access");
             assert_eq!(saved["refresh_token"], "device-refresh");
 
@@ -426,7 +439,7 @@ fn explicit_browser_login_completes_the_pkce_callback() -> Result<(), Box<dyn Er
 #[test]
 fn auth_login_will_not_replace_a_session_noninteractively() -> Result<(), Box<dyn Error>> {
     let state = tempfile::tempdir()?;
-    let original = r#"{"access_token":"original-access","refresh_token":"original-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai"}"#;
+    let original = r#"{"access_token":"original-access","refresh_token":"original-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai","client_id":"cluster-forge","audience":"agent-api"}"#;
     std::fs::write(state.path().join("session.json"), original)?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_forge"))
@@ -515,7 +528,9 @@ fn logout_waits_for_refresh_and_removes_the_refreshed_session()
                     "access_token": "expired-access",
                     "refresh_token": "old-refresh",
                     "expires_at": 1,
-                    "issuer": issuer
+                    "issuer": issuer,
+                    "client_id": "cluster-forge",
+                    "audience": "agent-api"
                 }))?,
             )?;
             let refresh_state = state.path().to_owned();
@@ -569,5 +584,36 @@ fn auth_status_reports_supplied_credentials_without_exposing_them() -> Result<()
     assert!(output.status.success());
     assert_eq!(output.stdout, b"using environment credential\n");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("private-managed-token"));
+    Ok(())
+}
+
+#[test]
+fn changed_oauth_profile_requires_login_before_reuse_or_refresh() -> Result<(), Box<dyn Error>> {
+    let state = tempfile::tempdir()?;
+    let issuer = "http://127.0.0.1:1/realms/forge";
+    for expires_at in [1, 2_000_000_000] {
+        let session = serde_json::json!({
+            "access_token":"test-access", "refresh_token":"test-refresh",
+            "issuer":issuer, "expires_at":expires_at, "client_id":"forge-cli", "audience":"forge-api"
+        });
+        std::fs::write(
+            state.path().join("session.json"),
+            serde_json::to_vec(&session)?,
+        )?;
+        for (client, audience) in [("other", "forge-api"), ("forge-cli", "other")] {
+            std::fs::write(
+                state.path().join("config.toml"),
+                format!("[auth]\nissuer={issuer:?}\nclient_id={client:?}\naudience={audience:?}\n"),
+            )?;
+            let output = Command::new(env!("CARGO_BIN_EXE_forge"))
+                .env("FORGE_STATE_DIR", state.path())
+                .env_remove("FORGE_AUTH_ISSUER")
+                .env_remove("FORGE_TOKEN")
+                .args(["auth", "status"])
+                .output()?;
+            assert!(!output.status.success());
+            assert!(String::from_utf8(output.stderr)?.contains("OAuth profile changed"));
+        }
+    }
     Ok(())
 }

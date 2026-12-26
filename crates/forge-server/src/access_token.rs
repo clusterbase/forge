@@ -28,6 +28,8 @@ pub struct VerifiedIdentity {
     pub subject: String,
     /// OAuth client identity, when supplied by the provider.
     pub client_id: Option<String>,
+    #[serde(rename = "typ")]
+    token_type: Option<String>,
     /// Absolute expiry in Unix seconds.
     pub exp: u64,
     #[serde(default)]
@@ -70,6 +72,25 @@ pub struct AccessTokenVerifier {
     keys: Arc<Mutex<Keys>>,
 }
 
+fn validate_endpoint(value: &str) -> Result<(), AuthError> {
+    let url = url::Url::parse(value).map_err(|_| AuthError::Unavailable)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.query().is_some()
+    {
+        return Err(AuthError::Unavailable);
+    }
+    Ok(())
+}
+
+pub(crate) fn canonical_issuer(issuer: &str) -> Result<&str, AuthError> {
+    validate_endpoint(issuer)?;
+    Ok(issuer.trim_end_matches('/'))
+}
+
 impl AccessTokenVerifier {
     /// Creates a verifier with mandatory issuer and API audience validation.
     /// The JWKS endpoint may be internal HTTP for a configured cluster provider.
@@ -77,22 +98,11 @@ impl AccessTokenVerifier {
     /// # Errors
     /// Rejects empty trust settings, URL credentials, or invalid endpoints.
     pub fn new(issuer: &str, audience: &str, jwks_url: &str) -> Result<Self, AuthError> {
-        for value in [issuer, jwks_url] {
-            let url = url::Url::parse(value).map_err(|_| AuthError::Unavailable)?;
-            if !matches!(url.scheme(), "http" | "https")
-                || url.host_str().is_none()
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.fragment().is_some()
-                || url.query().is_some()
-            {
-                return Err(AuthError::Unavailable);
-            }
-        }
+        let canonical = canonical_issuer(issuer)?;
+        validate_endpoint(jwks_url)?;
         if audience.trim().is_empty() {
             return Err(AuthError::Unavailable);
         }
-        let canonical = issuer.trim_end_matches('/');
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[canonical.to_owned(), format!("{canonical}/")]);
         validation.set_audience(&[audience]);
@@ -152,7 +162,13 @@ impl AccessTokenVerifier {
         let identity = decode::<VerifiedIdentity>(token, &key, &self.validation)
             .map_err(|_| AuthError::Rejected)?
             .claims;
-        if identity.subject.is_empty() || identity.subject.len() > 255 {
+        if identity
+            .token_type
+            .as_deref()
+            .is_some_and(|typ| typ != "Bearer")
+            || identity.subject.is_empty()
+            || identity.subject.len() > 255
+        {
             return Err(AuthError::Rejected);
         }
         identity.scopes()?;

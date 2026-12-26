@@ -1,0 +1,11 @@
+{
+  servers {
+    protocols h1 h2c
+  }
+}
+http://localhost:8080 {
+  @rpc path /forge.v1.*/*
+  reverse_proxy @rpc h2c://forge:3001
+  respond /metrics 404
+  reverse_proxy forge:3000
+}

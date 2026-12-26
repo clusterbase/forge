@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { BrowserAuth } from "./browser-auth";
 
-const config = { oauthIssuer: "https://accounts.example.test", oauthClientId: "cluster-forge-web" };
+const config = { oauthIssuer: "https://accounts.example.test", oauthClientId: "cluster-forge-web", oauthAudience: "agent-api", clusterLogoutUrl: "https://accounts.example.test/logout" };
 const metadata = {
   issuer: "https://accounts.example.test",
   authorization_endpoint: "https://accounts.example.test/oauth2/auth",
@@ -9,10 +9,11 @@ const metadata = {
   revocation_endpoint: "https://accounts.example.test/oauth2/revoke",
 };
 
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
-  const digest = crypto.subtle.digest.bind(crypto.subtle);
   vi.spyOn(crypto.subtle, "digest").mockImplementation(async (...arguments_) =>
     new Uint8Array(await digest(...arguments_)) as unknown as ArrayBuffer,
   );
@@ -298,4 +299,43 @@ test("a refresh rejected because another tab rotated first keeps that tab's sess
   expect(JSON.parse(localStorage.getItem("forge.session") ?? "")).toMatchObject({
     refreshToken: "other-tab-refresh-token",
   });
+});
+
+test("a loopback realm uses the configured API audience and OIDC logout", async () => {
+  const navigate = vi.fn();
+  const issuer = "http://localhost:8081/realms/forge";
+  const auth = new BrowserAuth(
+    { oauthIssuer: issuer, oauthClientId: "forge-web", oauthAudience: "forge-api" },
+    navigate,
+    async () => Response.json({
+      issuer,
+      authorization_endpoint: issuer + "/protocol/openid-connect/auth",
+      end_session_endpoint: issuer + "/protocol/openid-connect/logout",
+    }),
+  );
+  await auth.login();
+  expect(new URL(navigate.mock.calls[0][0]).searchParams.get("audience")).toBe("forge-api");
+  await auth.logout();
+  const url = new URL(navigate.mock.calls[1][0]);
+  expect(url.pathname).toBe("/realms/forge/protocol/openid-connect/logout");
+  expect(url.searchParams.get("client_id")).toBe("forge-web");
+});
+
+test("plaintext login is unavailable outside loopback", async () => {
+  const auth = new BrowserAuth({ ...config, oauthIssuer: "http://example.org" }, vi.fn(), vi.fn());
+  await expect(auth.login()).rejects.toThrow("HTTPS");
+});
+
+test("logout discovers the provider after restoring a session without a refresh token", async () => {
+  localStorage.setItem("forge.session", JSON.stringify({
+    accessToken: "restored", expiresAt: Date.now() + 3600_000,
+  }));
+  const navigate = vi.fn();
+  const auth = new BrowserAuth({ ...config, clusterLogoutUrl: null }, navigate,
+    async () => Response.json({ ...metadata, end_session_endpoint: metadata.issuer + "/end" }));
+  await auth.restore();
+  expect(auth.getSnapshot().status).toBe("signed-in");
+  await auth.logout();
+  expect(localStorage).toHaveLength(0);
+  expect(navigate).toHaveBeenCalledWith(expect.stringContaining(metadata.issuer + "/end?"));
 });

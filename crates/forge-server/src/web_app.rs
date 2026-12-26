@@ -20,6 +20,8 @@ pub struct WebApp {
 struct WebConfig {
     oauth_issuer: String,
     oauth_client_id: String,
+    oauth_audience: String,
+    cluster_logout_url: Option<String>,
 }
 
 impl WebApp {
@@ -29,12 +31,16 @@ impl WebApp {
         directory: impl Into<PathBuf>,
         oauth_issuer: impl Into<String>,
         oauth_client_id: impl Into<String>,
+        oauth_audience: impl Into<String>,
+        cluster_logout_url: Option<&str>,
     ) -> Self {
         Self {
             directory: directory.into(),
             config: WebConfig {
                 oauth_issuer: oauth_issuer.into(),
                 oauth_client_id: oauth_client_id.into(),
+                oauth_audience: oauth_audience.into(),
+                cluster_logout_url: cluster_logout_url.map(str::to_owned),
             },
         }
     }
@@ -43,6 +49,8 @@ impl WebApp {
         serde_json::to_vec(&serde_json::json!({
             "oauthIssuer": self.config.oauth_issuer,
             "oauthClientId": self.config.oauth_client_id,
+            "oauthAudience": self.config.oauth_audience,
+            "clusterLogoutUrl": self.config.cluster_logout_url,
         }))
         .map_or_else(
             |_| StatusCode::INTERNAL_SERVER_ERROR.into_response(),

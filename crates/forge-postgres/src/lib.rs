@@ -36,7 +36,10 @@ use tokio as _;
 
 use tokio_postgres::Client;
 
-pub use actors::{ActorRecord, SetActorHandleError, ensure_publish_actor, set_hydra_actor_handle};
+pub use actors::{
+    ActorRecord, SetActorHandleError, bind_identity_issuer, ensure_publish_actor,
+    set_hydra_actor_handle,
+};
 pub use audit_history::{
     ListRepositoryAuditError, RepositoryAuditEvent, RepositoryAuditPage,
     list_repository_audit_events,

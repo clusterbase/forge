@@ -17,7 +17,7 @@ pub(super) async fn prove(
     )?;
     std::fs::write(
         state.join("session.json"),
-        r#"{"access_token":"cli-test-token","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai"}"#,
+        r#"{"access_token":"cli-test-token","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai","client_id":"cluster-forge","audience":"agent-api"}"#,
     )?;
 
     let remote = format!("http://{address}/alice/recovery-project.git");

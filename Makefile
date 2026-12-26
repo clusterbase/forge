@@ -53,7 +53,7 @@ secret-check: ## Scan contributor files for credentials
 	python3 scripts/check_secrets.py
 
 shell-check: ## Parse repository shell entrypoints
-	for script in scripts/*.sh tests/system/*.sh; do bash -n "$$script" || exit; done
+	for script in scripts/*.sh tests/system/*.sh deploy/local/*.sh; do bash -n "$$script" || exit; done
 
 system-repository-create: ## Prove CLI creation and ordinary Git against a running Forge
 	cargo test --locked -p forge-cli --test system repository_creation_and_atomic_push -- --ignored --exact --nocapture

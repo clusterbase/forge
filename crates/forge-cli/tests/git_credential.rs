@@ -229,7 +229,7 @@ async fn helper_contract() -> Result<(), Box<dyn Error + Send + Sync>> {
     let state = tempfile::tempdir()?;
     std::fs::write(
         state.path().join("session.json"),
-        r#"{"access_token":"control-secret","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai"}"#,
+        r#"{"access_token":"control-secret","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai","client_id":"cluster-forge","audience":"agent-api"}"#,
     )?;
     let executable = env!("CARGO_BIN_EXE_forge");
     let state_path = state.path().to_owned();

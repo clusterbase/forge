@@ -75,6 +75,8 @@ fn health_is_served_until_graceful_shutdown() -> Result<(), Box<dyn Error + Send
                     web.path(),
                     "https://accounts.example.test",
                     "cluster-forge-web",
+                    "agent-api",
+                    None,
                 )),
             ));
 
@@ -145,7 +147,9 @@ async fn assert_web_contract(
         serde_json::from_slice::<serde_json::Value>(&config_body)?,
         serde_json::json!({
             "oauthIssuer": "https://accounts.example.test",
-            "oauthClientId": "cluster-forge-web"
+            "oauthClientId": "cluster-forge-web",
+            "oauthAudience": "agent-api",
+            "clusterLogoutUrl": null
         })
     );
     let clone_url = client

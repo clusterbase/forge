@@ -1,0 +1,55 @@
+{
+  "realm": "forge",
+  "enabled": true,
+  "registrationAllowed": false,
+  "sslRequired": "none",
+  "users": [
+    {
+      "username": "developer",
+      "realmRoles": ["offline_access"],
+      "requiredActions": ["UPDATE_PASSWORD"],
+      "firstName": "Forge",
+      "lastName": "Developer",
+      "email": "developer@example.invalid",
+      "enabled": true,
+      "credentials": [{"type": "password", "value": "${FORGE_INITIAL_PASSWORD}", "temporary": true}]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "forge-web",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8080/auth/callback"],
+      "webOrigins": ["http://localhost:8080"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8080/"
+      },
+      "protocolMappers": [{
+        "name": "Forge API",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {"included.custom.audience": "forge-api", "access.token.claim": "true", "id.token.claim": "false"}
+      }]
+    },
+    {
+      "clientId": "forge-cli",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:49154/callback", "http://127.0.0.1:49155/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "true"
+      },
+      "protocolMappers": [{
+        "name": "Forge API",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {"included.custom.audience": "forge-api", "access.token.claim": "true", "id.token.claim": "false"}
+      }]
+    }
+  ]
+}

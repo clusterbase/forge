@@ -79,7 +79,7 @@ export function SignIn({ onSignIn, message }: { onSignIn: () => void; message?: 
             <Notice role="alert">{message}</Notice>
           ) : null}
           <Button size="lg" className="h-10" onClick={onSignIn}>
-            Sign in with Cluster
+            Sign in
           </Button>
           <p className="text-xs text-muted-foreground">Repositories stay close to the people and agents doing the work.</p>
         </div>

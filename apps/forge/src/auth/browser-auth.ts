@@ -9,6 +9,14 @@ const REFRESH_MARGIN_MS = 30_000;
 export interface ForgeWebConfig {
   oauthIssuer: string;
   oauthClientId: string;
+  oauthAudience: string;
+  clusterLogoutUrl?: string | null;
+}
+
+export function localIssuer(issuer: URL) {
+  return issuer.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(issuer.hostname) &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 }
 
 type AuthSnapshot =
@@ -103,7 +111,7 @@ export class BrowserAuth {
     authorizationUrl.searchParams.set("redirect_uri", callbackUrl());
     authorizationUrl.searchParams.set("response_type", "code");
     authorizationUrl.searchParams.set("scope", "openid offline_access");
-    authorizationUrl.searchParams.set("audience", "agent-api");
+    authorizationUrl.searchParams.set("audience", this.config.oauthAudience);
     authorizationUrl.searchParams.set("state", state);
     authorizationUrl.searchParams.set("code_challenge", challenge);
     authorizationUrl.searchParams.set("code_challenge_method", "S256");
@@ -212,10 +220,10 @@ export class BrowserAuth {
   async logout(): Promise<void> {
     const refreshToken = this.credentials?.refreshToken;
     this.clearCredentials();
-    if (refreshToken) {
+    if (refreshToken || !this.config.clusterLogoutUrl) {
       try {
         const metadata = await this.authorizationServer();
-        if (metadata.revocation_endpoint) {
+        if (refreshToken && metadata.revocation_endpoint) {
           const response = await oauth.revocationRequest(
             metadata,
             this.client,
@@ -229,20 +237,36 @@ export class BrowserAuth {
         // Local logout still completes when remote revocation is unavailable.
       }
     }
-    const logout = new URL("/logout", this.config.oauthIssuer);
-    logout.searchParams.set("return_to", window.location.origin);
-    this.navigate(logout.href);
+    if (this.config.clusterLogoutUrl) {
+      const logout = new URL(this.config.clusterLogoutUrl);
+      logout.searchParams.set("return_to", window.location.origin);
+      this.navigate(logout.href);
+    } else if (this.metadata?.end_session_endpoint) {
+      const logout = new URL(this.metadata.end_session_endpoint);
+      logout.searchParams.set("client_id", this.client.client_id);
+      logout.searchParams.set("post_logout_redirect_uri", window.location.origin + "/");
+      this.navigate(logout.href);
+    }
   }
 
   private async authorizationServer(): Promise<oauth.AuthorizationServer> {
     if (this.metadata) return this.metadata;
     const issuer = new URL(this.config.oauthIssuer);
-    if (issuer.protocol !== "https:") {
+    if (issuer.protocol !== "https:" && !localIssuer(issuer)) {
       throw new Error("Forge OAuth issuer must use HTTPS");
     }
     const response = await oauth.discoveryRequest(issuer, this.requestOptions());
-    this.metadata = await oauth.processDiscoveryResponse(issuer, response);
-    return this.metadata;
+    const metadata = await oauth.processDiscoveryResponse(issuer, response);
+    if (localIssuer(issuer)) {
+      for (const endpoint of [metadata.authorization_endpoint, metadata.token_endpoint,
+        metadata.revocation_endpoint, metadata.end_session_endpoint]) {
+        if (endpoint && new URL(endpoint).origin !== issuer.origin) {
+          throw new Error("Local OAuth endpoints must share the issuer origin");
+        }
+      }
+    }
+    this.metadata = metadata;
+    return metadata;
   }
 
   private acceptTokens(
@@ -300,7 +324,10 @@ export class BrowserAuth {
   }
 
   private requestOptions() {
-    return { [oauth.customFetch]: this.fetcher };
+    return {
+      [oauth.customFetch]: this.fetcher,
+      [oauth.allowInsecureRequests]: localIssuer(new URL(this.config.oauthIssuer)),
+    };
   }
 
   private setSnapshot(snapshot: AuthSnapshot) {

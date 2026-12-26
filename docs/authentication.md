@@ -2,7 +2,7 @@
 
 Forge's access-token verifier uses public `jsonwebtoken` 10.4.0 (AWS-LC backend)
 for JWT parsing, key conversion, signature and registered-claim validation, and
-`reqwest` for HTTP. It accepts RS256 access tokens with the configured Hydra
+`reqwest` for HTTP. It accepts RS256 access tokens with the configured OIDC
 issuer and mandatory API audience. Issuers retain their existing trailing-slash
 normalization. ID tokens targeted to a browser/CLI client are rejected by API
 audience validation. Hydra's `JWT` and access-token `at+jwt` types are accepted.
@@ -31,10 +31,21 @@ explicitly configured Infra integration. Resolver failure cannot fall through
 to human login. Forge still authorizes the creator against its actor and
 repository state and bounds Git credential lifetime by the parent token.
 
-The PostgreSQL Hydra-subject identity mapping and existing CLI/browser login
-configuration remain unchanged. Independent provider selection and issuer/subject
-identity storage are separate phase-2 work. No production identity data changes
-are part of this dependency replacement.
+The server uses `FORGE_OIDC_ISSUER`, `FORGE_OIDC_JWKS_URL`,
+`FORGE_OIDC_AUDIENCE` and `FORGE_WEB_OAUTH_CLIENT_ID`. Browser discovery
+uses the public issuer. The CLI reads issuer-relative paths and its audience
+and client ID from [the local profile](../deploy/local/config.toml). Cluster
+deployments configure `FORGE_CLUSTER_LOGOUT_URL` for Cluster session logout.
+Keycloak uses its discovered end-session endpoint. The local realm adds
+the API audience only to access tokens. The verifier rejects an explicit
+non-Bearer token type in the claims.
+
+One PostgreSQL database serves one issuer. First startup records the configured
+issuer and subsequent startups reject changes. Before first use with existing
+data, verify the issuer against the historical provider and back up the
+database. The binding leaves subject links and actor IDs unchanged. Never
+replace a provider's identity database while retaining the same issuer URL.
+See [local setup](self-hosting.md) for the supported Keycloak configuration.
 
 The PEM files in `crates/forge-server/tests/fixtures` are deliberately public,
 throwaway RSA keys created for this test suite, never deployment credentials.

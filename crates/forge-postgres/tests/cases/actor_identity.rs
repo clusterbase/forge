@@ -14,6 +14,10 @@ fn authenticated_subject_claims_and_renames_one_durable_actor() -> TestResult {
 async fn actor_handle_contract() -> TestResult {
     let mut database = TestDatabase::start(&[]).await?;
     forge_postgres::migrate(database.client_mut()?).await?;
+    let issuer = "https://example.test/realms/forge";
+    assert!(forge_postgres::bind_identity_issuer(database.client()?, issuer).await?);
+    assert!(forge_postgres::bind_identity_issuer(database.client()?, issuer).await?);
+    assert!(!forge_postgres::bind_identity_issuer(database.client()?, "https://other.test").await?);
     let subject = "cluster-user-handle-test";
     let initial = ActorHandle::new("pete".to_owned())?;
     let renamed = ActorHandle::new("peteskiis".to_owned())?;

@@ -266,9 +266,7 @@ fn write_markdown_event(
     output: &mut impl Write,
     event: &RepositoryAuditEvent,
 ) -> Result<(), Box<dyn Error>> {
-    let created_at = Timestamp::from_second(event.created_at_unix_seconds)
-        .map_err(|_| std::io::Error::other("Forge returned an invalid audit timestamp"))?
-        .to_string();
+    let created_at = crate::terminal::timestamp(event.created_at_unix_seconds, "audit")?;
     write!(
         output,
         "- {created_at} {} {} ",

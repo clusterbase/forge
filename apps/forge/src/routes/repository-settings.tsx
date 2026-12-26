@@ -73,7 +73,7 @@ function General() {
         <SectionTitle>Clone</SectionTitle>
         <Panel className="space-y-3 p-5">
           <p className="text-sm text-muted-foreground">
-            Clone over HTTPS. The Forge CLI installs the Git credential helper; run <InlineCode>forge auth login</InlineCode> once per machine.
+            For authenticated clones, run <InlineCode>forge auth login</InlineCode> and <InlineCode>forge auth setup-git</InlineCode> once per machine.
           </p>
           <CopyField value={url} label="Copy clone URL" />
         </Panel>

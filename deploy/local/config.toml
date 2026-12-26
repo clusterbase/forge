@@ -1,0 +1,9 @@
+server = "http://localhost:8080"
+
+[auth]
+issuer = "http://localhost:8081/realms/forge"
+client_id = "forge-cli"
+audience = "forge-api"
+authorization_path = "protocol/openid-connect/auth"
+token_path = "protocol/openid-connect/token"
+device_path = "protocol/openid-connect/auth/device"

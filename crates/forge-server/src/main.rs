@@ -14,7 +14,7 @@ use forge_git as _;
 use forge_objects::{GitObject, ImmutableObjectStore, SegmentError};
 use forge_postgres::migrate;
 use forge_protocol as _;
-use forge_server::access_token::{AccessTokenVerifier, AuthError};
+use forge_server::access_token::AccessTokenVerifier;
 use futures_util as _;
 use getrandom as _;
 use hmac as _;
@@ -157,6 +157,9 @@ async fn connect_dependencies(
     let (mut client, connection) = config.postgres_config().connect(NoTls).await?;
     let read_connection_task = ConnectionTask(tokio::spawn(connection));
     migrate(&mut client).await?;
+    if !forge_postgres::bind_identity_issuer(&client, config.oidc_issuer()).await? {
+        return Err("configured OIDC issuer differs from this database's identity provider".into());
+    }
     let (publication_client, publication_connection) =
         config.postgres_config().connect(NoTls).await?;
     let publication_connection_task = ConnectionTask(tokio::spawn(publication_connection));
@@ -186,11 +189,15 @@ fn object_reader(
 fn control_authenticator(
     config: &forge_server::RuntimeConfig,
 ) -> Result<forge_server::ControlAuthenticator, AppError> {
-    let verifier = hydra_verifier(config)?;
+    let verifier = AccessTokenVerifier::new(
+        config.oidc_issuer(),
+        config.oidc_audience(),
+        config.oidc_jwks_url(),
+    )?;
     let warm_verifier = verifier.clone();
     tokio::spawn(async move {
         if let Err(error) = warm_verifier.refresh().await {
-            tracing::warn!(%error, "Hydra JWKS warm-up failed; requests will retry lazily");
+            tracing::warn!(%error, "OIDC JWKS warm-up failed; requests will retry lazily");
         }
     });
     let mut control_authenticator = forge_server::ControlAuthenticator::new(verifier);
@@ -216,6 +223,7 @@ async fn run(
     config: forge_server::RuntimeConfig,
     telemetry: forge_server::Telemetry,
 ) -> Result<(), AppError> {
+    let control_authenticator = control_authenticator(&config)?;
     let RuntimeDependencies {
         client,
         publication_client,
@@ -226,11 +234,9 @@ async fn run(
     let database = Arc::new(client);
     let authority = Arc::new(authority);
     let reader = Arc::new(object_reader(&config)?);
-    let control_authenticator = control_authenticator(&config)?;
     let http_listener = TcpListener::bind(config.http_listen_address()).await?;
     let grpc_listener = TcpListener::bind(config.grpc_listen_address()).await?;
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
-    let mut shutdown_tx = Some(shutdown_tx);
     let mut server = Box::pin(forge_server::serve_protocols(
         http_listener,
         grpc_listener,
@@ -247,8 +253,10 @@ async fn run(
         )
         .with_web_app(forge_server::WebApp::new(
             config.web_directory(),
-            config.hydra_issuer(),
+            config.oidc_issuer(),
             config.web_oauth_client_id(),
+            config.oidc_audience(),
+            config.cluster_logout_url(),
         )),
     ));
     let mut maintenance = maintenance_schedule(PUBLICATION_MAINTENANCE_PERIOD);
@@ -260,9 +268,7 @@ async fn run(
                 return Ok(());
             }
             failure = connection_tasks.failure() => {
-                if let Some(shutdown_tx) = shutdown_tx.take() {
-                    let _shutdown_result = shutdown_tx.send(());
-                }
+                let _shutdown_result = shutdown_tx.send(());
                 server.await?;
                 return Err(failure);
             }
@@ -271,22 +277,12 @@ async fn run(
             }
             result = shutdown_signal() => {
                 result?;
-                if let Some(shutdown_tx) = shutdown_tx.take() {
-                    let _shutdown_result = shutdown_tx.send(());
-                }
+                let _shutdown_result = shutdown_tx.send(());
                 server.await?;
                 return Ok(());
             }
         }
     }
-}
-
-fn hydra_verifier(config: &forge_server::RuntimeConfig) -> Result<AccessTokenVerifier, AuthError> {
-    AccessTokenVerifier::new(
-        config.hydra_issuer(),
-        config.hydra_audience(),
-        config.hydra_jwks_url(),
-    )
 }
 
 fn maintenance_schedule(period: std::time::Duration) -> Interval {

@@ -151,3 +151,24 @@ fn map_write_error(error: tokio_postgres::Error) -> SetActorHandleError {
         SetActorHandleError::Database(error)
     }
 }
+
+/// Pins the installation's issuer and returns false if a different one is bound.
+/// Concurrent first starts serialize on the singleton primary key.
+///
+/// # Errors
+/// Returns the database error when the issuer cannot be persisted or read.
+pub async fn bind_identity_issuer(
+    client: &Client,
+    issuer: &str,
+) -> Result<bool, tokio_postgres::Error> {
+    client
+        .execute(
+            "INSERT INTO forge_identity_issuer (issuer) VALUES ($1) ON CONFLICT DO NOTHING",
+            &[&issuer],
+        )
+        .await?;
+    client
+        .query_one("SELECT issuer = $1 FROM forge_identity_issuer", &[&issuer])
+        .await?
+        .try_get(0)
+}

@@ -37,6 +37,7 @@ fn signed_tokens_enforce_identity_and_api_audience() -> TestResult {
                 ("aud", json!("browser-client")),
                 ("exp", json!(1)),
                 ("sub", json!("")),
+                ("typ", json!("ID")),
                 ("scope", json!([1])),
                 ("nbf", json!(9_999_999_999_u64)),
             ] {

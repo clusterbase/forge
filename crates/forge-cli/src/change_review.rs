@@ -7,7 +7,6 @@ use forge_protocol::v1::{
     ListChangeReviewsRequest, ListChangeReviewsResponse,
     change_service_client::ChangeServiceClient,
 };
-use jiff::Timestamp;
 use tonic::{Request, metadata::MetadataValue, transport::Channel};
 use uuid::Uuid;
 
@@ -216,9 +215,7 @@ pub(super) fn write_markdown(
         writeln!(output, "## Reviews")?;
     }
     for review in &response.reviews {
-        let created_at = Timestamp::from_second(review.created_at_unix_seconds)
-            .map_err(|_| std::io::Error::other("Forge returned an invalid review timestamp"))?
-            .to_string();
+        let created_at = crate::terminal::timestamp(review.created_at_unix_seconds, "review")?;
         let decision = decision_label(review.decision)?;
         let freshness = if review.is_current {
             "current"
@@ -353,8 +350,7 @@ fn validate_review_metadata(review: &ChangeReview, change: &Change) -> Result<()
     if !review.body.is_empty() {
         let _body = ChangeReviewBody::new(review.body.clone())?;
     }
-    Timestamp::from_second(review.created_at_unix_seconds)
-        .map_err(|_| std::io::Error::other("Forge returned an invalid review timestamp"))?;
+    crate::terminal::timestamp(review.created_at_unix_seconds, "review")?;
     Ok(())
 }
 

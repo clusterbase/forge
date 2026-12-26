@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
-import { BrowserAuth, type ForgeWebConfig } from "./auth/browser-auth";
+import { BrowserAuth, localIssuer, type ForgeWebConfig } from "./auth/browser-auth";
 import "./styles/global.css";
 
 function followSystemTheme() {
@@ -32,12 +32,15 @@ function validateConfig(value: unknown): ForgeWebConfig {
     typeof value !== "object" ||
     value === null ||
     typeof (value as Record<string, unknown>).oauthIssuer !== "string" ||
+    typeof (value as Record<string, unknown>).oauthAudience !== "string" ||
     typeof (value as Record<string, unknown>).oauthClientId !== "string"
   ) {
     throw new Error("Forge web configuration is invalid");
   }
   const config = value as ForgeWebConfig;
-  if (new URL(config.oauthIssuer).protocol !== "https:" || !config.oauthClientId) {
+  const issuer = new URL(config.oauthIssuer);
+  if ((issuer.protocol !== "https:" && !localIssuer(issuer)) ||
+      !config.oauthClientId || !config.oauthAudience) {
     throw new Error("Forge web configuration is invalid");
   }
   return config;

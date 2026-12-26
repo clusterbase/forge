@@ -3,18 +3,33 @@ use std::{
     time::{Duration, Instant},
 };
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
-use super::{AuthError, Session, ca_cert_path};
+use super::{AuthConfig, AuthError, Session, ca_cert_path};
 
-pub(super) const CLIENT_ID: &str = "cluster-forge";
-pub(super) const AUDIENCE: &str = "agent-api";
 pub(super) const SCOPE: &str = "openid offline_access email profile";
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
+pub(super) fn generate_pkce() -> Result<(String, String), AuthError> {
+    let verifier = random_value("PKCE verifier")?;
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    Ok((verifier, challenge))
+}
+
+pub(super) fn random_value(label: &str) -> Result<String, AuthError> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|error| AuthError::OAuth(format!("could not generate {label}: {error}")))?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
 #[derive(Deserialize)]
 pub(super) struct DeviceAuthorization {
+    #[serde(skip)]
+    verifier: String,
     device_code: String,
     user_code: String,
     verification_uri: String,
@@ -44,21 +59,21 @@ struct TokenResponse {
     expires_in: u64,
 }
 
-pub(super) fn refresh(issuer: &str, refresh_token: &str, now: u64) -> Result<Session, AuthError> {
+pub(super) fn refresh(
+    provider: &AuthConfig,
+    refresh_token: &str,
+    now: u64,
+) -> Result<Session, AuthError> {
     let agent = oauth_agent()?;
-    let mut response = agent
-        .post(format!("{issuer}/oauth2/token"))
-        .send_form([
+    let (status, body) = form_post(
+        &agent,
+        &format!("{}/{}", provider.issuer, provider.token_path),
+        &[
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh_token),
-            ("client_id", CLIENT_ID),
-        ])
-        .map_err(|error| AuthError::OAuth(error.to_string()))?;
-    let status = response.status().as_u16();
-    let body = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|error| AuthError::OAuth(error.to_string()))?;
+            ("client_id", provider.client_id.as_str()),
+        ],
+    )?;
     if !(200..300).contains(&status) {
         return Err(if status == 400 || status == 401 {
             AuthError::SessionExpired
@@ -66,30 +81,26 @@ pub(super) fn refresh(issuer: &str, refresh_token: &str, now: u64) -> Result<Ses
             AuthError::OAuth(format!("token endpoint returned HTTP {status}"))
         });
     }
-    let token: TokenResponse =
+    let mut token: TokenResponse =
         serde_json::from_str(&body).map_err(|error| AuthError::OAuth(error.to_string()))?;
-    let expires_at = now
-        .checked_add(token.expires_in)
-        .ok_or_else(|| AuthError::OAuth("token expiry overflowed".to_owned()))?;
-    Ok(Session {
-        access_token: token.access_token,
-        refresh_token: token
-            .refresh_token
-            .unwrap_or_else(|| refresh_token.to_owned()),
-        expires_at,
-        issuer: issuer.to_owned(),
-    })
+    token
+        .refresh_token
+        .get_or_insert_with(|| refresh_token.to_owned());
+    session_from_token(token, provider, now)
 }
 
-pub(super) fn start_device(issuer: &str) -> Result<DeviceAuthorization, AuthError> {
+pub(super) fn start_device(provider: &AuthConfig) -> Result<DeviceAuthorization, AuthError> {
+    let (verifier, challenge) = generate_pkce()?;
     let agent = oauth_agent()?;
     let (status, body) = form_post(
         &agent,
-        &format!("{issuer}/oauth2/device/auth"),
+        &format!("{}/{}", provider.issuer, provider.device_path),
         &[
-            ("client_id", CLIENT_ID),
+            ("client_id", provider.client_id.as_str()),
             ("scope", SCOPE),
-            ("audience", AUDIENCE),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("audience", provider.audience.as_str()),
         ],
     )?;
     if !(200..300).contains(&status) {
@@ -97,11 +108,14 @@ pub(super) fn start_device(issuer: &str) -> Result<DeviceAuthorization, AuthErro
             "device authorization endpoint returned HTTP {status}"
         )));
     }
-    serde_json::from_str(&body).map_err(|error| AuthError::OAuth(error.to_string()))
+    let mut authorization: DeviceAuthorization =
+        serde_json::from_str(&body).map_err(|error| AuthError::OAuth(error.to_string()))?;
+    authorization.verifier = verifier;
+    Ok(authorization)
 }
 
 pub(super) fn exchange_authorization_code(
-    issuer: &str,
+    provider: &AuthConfig,
     code: &str,
     verifier: &str,
     redirect_uri: &str,
@@ -110,12 +124,12 @@ pub(super) fn exchange_authorization_code(
     let agent = oauth_agent()?;
     let (status, body) = form_post(
         &agent,
-        &format!("{issuer}/oauth2/token"),
+        &format!("{}/{}", provider.issuer, provider.token_path),
         &[
             ("grant_type", "authorization_code"),
             ("code", code),
             ("code_verifier", verifier),
-            ("client_id", CLIENT_ID),
+            ("client_id", provider.client_id.as_str()),
             ("redirect_uri", redirect_uri),
         ],
     )?;
@@ -126,11 +140,11 @@ pub(super) fn exchange_authorization_code(
     }
     let token: TokenResponse =
         serde_json::from_str(&body).map_err(|error| AuthError::OAuth(error.to_string()))?;
-    session_from_token(token, issuer, now, None)
+    session_from_token(token, provider, now)
 }
 
 pub(super) fn poll_device(
-    issuer: &str,
+    provider: &AuthConfig,
     authorization: &DeviceAuthorization,
     now: u64,
 ) -> Result<Session, AuthError> {
@@ -147,17 +161,18 @@ pub(super) fn poll_device(
         }
         let (status, body) = form_post(
             &agent,
-            &format!("{issuer}/oauth2/token"),
+            &format!("{}/{}", provider.issuer, provider.token_path),
             &[
                 ("grant_type", DEVICE_GRANT),
                 ("device_code", &authorization.device_code),
-                ("client_id", CLIENT_ID),
+                ("code_verifier", &authorization.verifier),
+                ("client_id", provider.client_id.as_str()),
             ],
         )?;
         if (200..300).contains(&status) {
             let token: TokenResponse =
                 serde_json::from_str(&body).map_err(|error| AuthError::OAuth(error.to_string()))?;
-            return session_from_token(token, issuer, now, None);
+            return session_from_token(token, provider, now);
         }
         let code = serde_json::from_str::<OAuthError>(&body)
             .map(|error| error.error)
@@ -196,6 +211,7 @@ fn oauth_agent() -> Result<ureq::Agent, AuthError> {
 fn oauth_agent_with_ca(ca_path: Option<&Path>) -> Result<ureq::Agent, AuthError> {
     let mut builder = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(30)));
     if let Some(path) = ca_path {
         let pem = std::fs::read(path).map_err(|error| {
@@ -245,13 +261,11 @@ fn form_post(
 
 fn session_from_token(
     token: TokenResponse,
-    issuer: &str,
+    provider: &AuthConfig,
     now: u64,
-    prior_refresh_token: Option<&str>,
 ) -> Result<Session, AuthError> {
     let refresh_token = token
         .refresh_token
-        .or_else(|| prior_refresh_token.map(str::to_owned))
         .filter(|value| !value.is_empty())
         .ok_or_else(|| AuthError::OAuth("OAuth response omitted a refresh token".to_owned()))?;
     let expires_at = now
@@ -261,7 +275,9 @@ fn session_from_token(
         access_token: token.access_token,
         refresh_token,
         expires_at,
-        issuer: issuer.to_owned(),
+        issuer: provider.issuer.clone(),
+        client_id: provider.client_id.clone(),
+        audience: provider.audience.clone(),
     })
 }
 

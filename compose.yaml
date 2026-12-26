@@ -1,0 +1,159 @@
+name: forge-local
+
+x-postgres: &postgres
+  image: &postgres-image postgres:17.10-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+  depends_on:
+    init: {condition: service_completed_successfully}
+  environment:
+    POSTGRES_PASSWORD_FILE: /keys/db
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 2s
+    timeout: 3s
+    retries: 40
+
+services:
+  init:
+    image: *postgres-image
+    entrypoint: ["/bin/sh", "/init.sh"]
+    volumes:
+      - ./deploy/local/init.sh:/init.sh:ro
+      - forge-keys:/keys/forge
+      - identity-keys:/keys/identity
+
+  db:
+    <<: *postgres
+    volumes:
+      - type: volume
+        source: forge-keys
+        target: /keys/db
+        read_only: true
+        volume:
+          subpath: db
+      - database:/var/lib/postgresql/data
+
+  identity-db:
+    <<: *postgres
+    volumes:
+      - type: volume
+        source: identity-keys
+        target: /keys/db
+        read_only: true
+        volume:
+          subpath: db
+      - identity-database:/var/lib/postgresql/data
+
+  identity:
+    image: quay.io/keycloak/keycloak:26.6.3@sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992
+    depends_on:
+      identity-db: {condition: service_healthy}
+    ports: ["127.0.0.1:8081:8080"]
+    volumes:
+      - identity-keys:/keys:ro
+      - ./deploy/local/forge-realm.json:/opt/keycloak/data/import/forge-realm.json:ro
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://identity-db:5432/postgres
+      KC_DB_USERNAME: postgres
+      KC_HOSTNAME: http://localhost:8081
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_HEALTH_ENABLED: "true"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        export KC_DB_PASSWORD="$$(cat /keys/db)"
+        export KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /keys/admin)"
+        export FORGE_INITIAL_PASSWORD="$$(cat /keys/first)"
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/localhost/9000; printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
+      interval: 4s
+      timeout: 3s
+      retries: 45
+
+  objects:
+    image: &seaweed chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    depends_on:
+      init: {condition: service_completed_successfully}
+    volumes:
+      - type: volume
+        source: forge-keys
+        target: /keys/s3
+        read_only: true
+        volume:
+          subpath: s3
+      - objects:/data
+    environment:
+      AWS_ACCESS_KEY_ID: forge
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export AWS_SECRET_ACCESS_KEY="$$(cat /keys/s3)"
+        exec /entrypoint.sh mini -dir=/data -admin.ui=false
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8333/healthz"]
+      interval: 3s
+      retries: 30
+
+  bucket:
+    image: *seaweed
+    depends_on:
+      objects: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if ! wget -qO /dev/null http://objects:8888/buckets/forge/; then
+          echo 's3.bucket.create -name=forge' | timeout 30 weed shell -master=objects:9333
+          wget -qO /dev/null http://objects:8888/buckets/forge/
+        fi
+
+  forge:
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+      identity: {condition: service_healthy}
+      bucket: {condition: service_completed_successfully}
+    volumes:
+      - forge-keys:/keys:ro
+    environment:
+      FORGE_HTTP_LISTEN_ADDR: 0.0.0.0:3000
+      FORGE_GRPC_LISTEN_ADDR: 0.0.0.0:3001
+      FORGE_SOURCE_REVISION: local
+      FORGE_DB_HOST: db
+      FORGE_DB_PORT: "5432"
+      FORGE_DB_NAME: postgres
+      FORGE_DB_USER: postgres
+      FORGE_DB_PASSWORD_FILE: /keys/db
+      FORGE_CURSOR_SECRET_FILE: /keys/cursor
+      FORGE_OBJECT_BACKEND: s3
+      FORGE_S3_ENDPOINT: http://objects:8333
+      FORGE_OBJECT_BUCKET: forge
+      FORGE_S3_REGION: us-east-1
+      FORGE_S3_ACCESS_KEY: forge
+      FORGE_S3_SECRET_KEY_FILE: /keys/s3
+      FORGE_CACHE_DIR: /tmp/forge
+      FORGE_RAM_CACHE_BYTES: "67108864"
+      FORGE_NVME_CACHE_BYTES: "1073741824"
+      FORGE_OIDC_ISSUER: http://localhost:8081/realms/forge
+      FORGE_OIDC_JWKS_URL: http://identity:8080/realms/forge/protocol/openid-connect/certs
+      FORGE_OIDC_AUDIENCE: forge-api
+      FORGE_WEB_DIR: /opt/forge/web
+      FORGE_WEB_OAUTH_CLIENT_ID: forge-web
+
+  gateway:
+    image: caddy:2.11.3-alpine@sha256:86deaf5e3d3408a6ccec08fbb79989783dd26e206ae10bcf78a801dc8c9ab794
+    depends_on: [forge]
+    volumes:
+      - ./deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/ready"]
+      interval: 3s
+      retries: 30
+
+volumes:
+  database:
+  identity-database:
+  objects:
+  forge-keys:
+  identity-keys:

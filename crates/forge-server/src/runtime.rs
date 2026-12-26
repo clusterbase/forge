@@ -19,11 +19,12 @@ pub struct RuntimeConfig {
     cache_directory: PathBuf,
     ram_cache_bytes: u64,
     nvme_cache_bytes: u64,
-    hydra_issuer: String,
-    hydra_jwks_url: String,
-    hydra_audience: String,
+    oidc_issuer: String,
+    oidc_jwks_url: String,
+    oidc_audience: String,
     web_directory: PathBuf,
     web_oauth_client_id: String,
+    cluster_logout_url: Option<String>,
     infra_identity_url: Option<String>,
     infra_ca_cert: Option<PathBuf>,
 }
@@ -35,7 +36,27 @@ impl RuntimeConfig {
     ///
     /// Returns a typed error when a required value is absent or malformed.
     pub fn from_environment() -> Result<Self, RuntimeConfigError> {
-        Self::from_lookup(|name| std::env::var(name).ok())
+        let mut secrets = std::collections::HashMap::new();
+        for name in [
+            "FORGE_DB_PASSWORD",
+            "FORGE_CURSOR_SECRET",
+            "FORGE_S3_SECRET_KEY",
+        ] {
+            if let Some(path) = std::env::var_os(format!("{name}_FILE")) {
+                if std::env::var_os(name).is_some() {
+                    return Err(RuntimeConfigError::Invalid { name });
+                }
+                let value = std::fs::read_to_string(path)
+                    .map_err(|_| RuntimeConfigError::Invalid { name })?;
+                secrets.insert(name, value.trim_end_matches(['\r', '\n']).to_owned());
+            }
+        }
+        Self::from_lookup(|name| {
+            secrets
+                .get(name)
+                .cloned()
+                .or_else(|| std::env::var(name).ok())
+        })
     }
 
     /// Returns the immutable source revision represented by this process image.
@@ -107,22 +128,22 @@ impl RuntimeConfig {
         self.nvme_cache_bytes
     }
 
-    /// Returns the public Hydra issuer expected in access tokens.
+    /// Returns the public OIDC issuer expected in access tokens.
     #[must_use]
-    pub fn hydra_issuer(&self) -> &str {
-        &self.hydra_issuer
+    pub fn oidc_issuer(&self) -> &str {
+        &self.oidc_issuer
     }
 
-    /// Returns the in-cluster Hydra JWKS endpoint.
+    /// Returns the in-cluster OIDC JWKS endpoint.
     #[must_use]
-    pub fn hydra_jwks_url(&self) -> &str {
-        &self.hydra_jwks_url
+    pub fn oidc_jwks_url(&self) -> &str {
+        &self.oidc_jwks_url
     }
 
     /// Returns the required Forge control-plane token audience.
     #[must_use]
-    pub fn hydra_audience(&self) -> &str {
-        &self.hydra_audience
+    pub fn oidc_audience(&self) -> &str {
+        &self.oidc_audience
     }
 
     /// Returns the production browser asset directory.
@@ -135,6 +156,12 @@ impl RuntimeConfig {
     #[must_use]
     pub fn web_oauth_client_id(&self) -> &str {
         &self.web_oauth_client_id
+    }
+
+    /// Cluster Auth sign-out endpoint for deployments using its browser session.
+    #[must_use]
+    pub fn cluster_logout_url(&self) -> Option<&str> {
+        self.cluster_logout_url.as_deref()
     }
 
     /// Optional authenticated Infra identity endpoint for managed VM callers.
@@ -200,11 +227,16 @@ impl RuntimeConfig {
                 "FORGE_NVME_CACHE_BYTES",
                 &required("FORGE_NVME_CACHE_BYTES")?,
             )?,
-            hydra_issuer: required("FORGE_HYDRA_ISSUER")?,
-            hydra_jwks_url: required("FORGE_HYDRA_JWKS_URL")?,
-            hydra_audience: required("FORGE_HYDRA_AUDIENCE")?,
+            oidc_issuer: crate::access_token::canonical_issuer(&required("FORGE_OIDC_ISSUER")?)
+                .map_err(|_| RuntimeConfigError::Invalid {
+                    name: "FORGE_OIDC_ISSUER",
+                })?
+                .to_owned(),
+            oidc_jwks_url: required("FORGE_OIDC_JWKS_URL")?,
+            oidc_audience: required("FORGE_OIDC_AUDIENCE")?,
             web_directory: PathBuf::from(required("FORGE_WEB_DIR")?),
             web_oauth_client_id: required("FORGE_WEB_OAUTH_CLIENT_ID")?,
+            cluster_logout_url: lookup("FORGE_CLUSTER_LOGOUT_URL"),
             infra_identity_url: lookup("FORGE_INFRA_IDENTITY_URL")
                 .filter(|value| !value.is_empty()),
             infra_ca_cert: lookup("FORGE_INFRA_CA_CERT")
@@ -262,12 +294,15 @@ mod tests {
             ("FORGE_CACHE_DIR", "/var/cache/forge"),
             ("FORGE_RAM_CACHE_BYTES", "67108864"),
             ("FORGE_NVME_CACHE_BYTES", "1073741824"),
-            ("FORGE_HYDRA_ISSUER", "https://accounts.example.test"),
             (
-                "FORGE_HYDRA_JWKS_URL",
+                "FORGE_OIDC_ISSUER",
+                "https://accounts.example.test/realms/forge/",
+            ),
+            (
+                "FORGE_OIDC_JWKS_URL",
                 "http://hydra-public.auth.svc:4444/.well-known/jwks.json",
             ),
-            ("FORGE_HYDRA_AUDIENCE", "forge"),
+            ("FORGE_OIDC_AUDIENCE", "forge"),
             ("FORGE_WEB_DIR", "/opt/forge/web"),
             ("FORGE_WEB_OAUTH_CLIENT_ID", "cluster-forge-web"),
         ];
@@ -283,7 +318,11 @@ mod tests {
         assert_eq!(config.ram_cache_bytes, 67_108_864);
         assert_eq!(config.nvme_cache_bytes, 1_073_741_824);
         assert_eq!(config.cache_directory, PathBuf::from("/var/cache/forge"));
-        assert_eq!(config.hydra_audience, "forge");
+        assert_eq!(
+            config.oidc_issuer(),
+            "https://accounts.example.test/realms/forge"
+        );
+        assert_eq!(config.oidc_audience, "forge");
         assert_eq!(config.web_directory, PathBuf::from("/opt/forge/web"));
         assert_eq!(config.web_oauth_client_id, "cluster-forge-web");
         Ok(())
@@ -298,6 +337,7 @@ mod tests {
 
     fn gcs_value(name: &str) -> Option<String> {
         match name {
+            "FORGE_OIDC_ISSUER" => Some("https://accounts.example.test".to_owned()),
             "FORGE_OBJECT_BACKEND" => Some("gcs".to_owned()),
             "FORGE_OBJECT_BUCKET" => Some("forge-test".to_owned()),
             "FORGE_CURSOR_SECRET" => Some("a".repeat(64)),
@@ -311,8 +351,9 @@ mod tests {
     }
 
     #[test]
-    fn invalid_storage_and_cursor_configuration_is_rejected() {
+    fn invalid_runtime_configuration_is_rejected() {
         for (key, value) in [
+            ("FORGE_OIDC_ISSUER", "invalid"),
             ("FORGE_OBJECT_BACKEND", "unknown"),
             ("FORGE_CURSOR_SECRET", "short"),
             (

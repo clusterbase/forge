@@ -1,14 +1,12 @@
 use std::{io, time::Duration};
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     time::{Instant, timeout_at},
 };
 
-use super::{AuthError, Session, oauth, unix_now};
+use super::{AuthConfig, AuthError, Session, oauth, unix_now};
 
 const CALLBACK_PORTS: [u16; 2] = [49_154, 49_155];
 const CALLBACK_TIMEOUT: Duration = Duration::from_mins(5);
@@ -29,16 +27,16 @@ struct PendingAuthorization {
 }
 
 impl PendingAuthorization {
-    async fn begin(issuer: &str) -> Result<Self, AuthError> {
+    async fn begin(provider: &AuthConfig) -> Result<Self, AuthError> {
         let listener = bind_callback().await?;
         let port = listener
             .local_addr()
             .map_err(|error| AuthError::OAuth(error.to_string()))?
             .port();
         let redirect_uri = format!("http://127.0.0.1:{port}/callback");
-        let (verifier, challenge) = generate_pkce()?;
-        let state = random_value("OAuth state")?;
-        let authorization_url = authorization_url(issuer, &redirect_uri, &state, &challenge)?;
+        let (verifier, challenge) = oauth::generate_pkce()?;
+        let state = oauth::random_value("OAuth state")?;
+        let authorization_url = authorization_url(provider, &redirect_uri, &state, &challenge)?;
         Ok(Self {
             listener,
             redirect_uri,
@@ -49,8 +47,8 @@ impl PendingAuthorization {
     }
 }
 
-pub(super) async fn login(issuer: &str, policy: OpenPolicy) -> Result<Session, AuthError> {
-    let pending = PendingAuthorization::begin(issuer).await?;
+pub(super) async fn login(provider: &AuthConfig, policy: OpenPolicy) -> Result<Session, AuthError> {
+    let pending = PendingAuthorization::begin(provider).await?;
     open_login_url(
         pending.authorization_url.as_str(),
         policy,
@@ -58,10 +56,10 @@ pub(super) async fn login(issuer: &str, policy: OpenPolicy) -> Result<Session, A
         &mut io::stderr().lock(),
     )?;
     let code = wait_for_callback(pending.listener, &pending.state).await?;
-    let issuer = issuer.to_owned();
+    let provider = provider.clone();
     tokio::task::spawn_blocking(move || {
         oauth::exchange_authorization_code(
-            &issuer,
+            &provider,
             &code,
             &pending.verifier,
             &pending.redirect_uri,
@@ -102,33 +100,23 @@ async fn bind_callback() -> Result<TcpListener, AuthError> {
     Err(AuthError::BrowserUnavailable)
 }
 
-fn generate_pkce() -> Result<(String, String), AuthError> {
-    let verifier = random_value("PKCE verifier")?;
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-    Ok((verifier, challenge))
-}
-
-fn random_value(label: &str) -> Result<String, AuthError> {
-    let mut bytes = [0_u8; 32];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| AuthError::OAuth(format!("could not generate {label}: {error}")))?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
-}
-
 fn authorization_url(
-    issuer: &str,
+    provider: &AuthConfig,
     redirect_uri: &str,
     state: &str,
     challenge: &str,
 ) -> Result<url::Url, AuthError> {
-    let mut url = url::Url::parse(&format!("{issuer}/oauth2/auth"))
-        .map_err(|error| AuthError::OAuth(error.to_string()))?;
+    let mut url = url::Url::parse(&format!(
+        "{}/{}",
+        provider.issuer, provider.authorization_path
+    ))
+    .map_err(|error| AuthError::OAuth(error.to_string()))?;
     url.query_pairs_mut()
         .append_pair("response_type", "code")
-        .append_pair("client_id", oauth::CLIENT_ID)
+        .append_pair("client_id", &provider.client_id)
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("scope", oauth::SCOPE)
-        .append_pair("audience", oauth::AUDIENCE)
+        .append_pair("audience", &provider.audience)
         .append_pair("state", state)
         .append_pair("code_challenge", challenge)
         .append_pair("code_challenge_method", "S256");

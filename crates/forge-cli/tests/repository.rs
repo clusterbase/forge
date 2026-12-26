@@ -394,7 +394,7 @@ fn repository_create_from_source(
     )?;
     std::fs::write(
         state.join("session.json"),
-        r#"{"access_token":"cli-test-token","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai"}"#,
+        r#"{"access_token":"cli-test-token","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai","client_id":"cluster-forge","audience":"agent-api"}"#,
     )?;
 
     let remote = format!("http://{address}/alice/source-project.git");
@@ -742,7 +742,7 @@ fn repo_check_rejects_an_invalid_configured_ca_before_connecting() -> Result<(),
     )?;
     std::fs::write(
         state.path().join("session.json"),
-        r#"{"access_token":"cli-test-token","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai"}"#,
+        r#"{"access_token":"cli-test-token","refresh_token":"test-refresh","expires_at":2000000000,"issuer":"https://accounts.clusterbase.ai","client_id":"cluster-forge","audience":"agent-api"}"#,
     )?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_forge"))
